@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete your VoiceConnect account</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="./">VoiceConnect</a></header>
+<main>
+  <h1>Delete your VoiceConnect account</h1>
+  <p class="muted">Developer: {{COMPANY_LEGAL_NAME}}. You can also delete your account in the app: tap your photo (top right) &gt; Delete account.</p>
+
+  <div class="card">
+    <form id="start">
+      <label for="mobile">Mobile number on your account</label>
+      <input id="mobile" name="mobile" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="10-digit number" required pattern="[6-9][0-9]{9}">
+      <button type="submit">Send code</button>
+    </form>
+    <form id="confirm" hidden>
+      <label for="code">6-digit code sent by SMS</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required pattern="[0-9]{6}">
+      <label><input type="checkbox" id="sure" required style="width:auto"> I understand my account and unused chips will be deleted</label>
+      <button type="submit">Delete my account</button>
+    </form>
+    <p id="status" class="muted" role="status"></p>
+  </div>
+
+  <h2>What we delete</h2>
+  <ul>
+    <li>Your profile, photos, About me, languages and interests</li>
+    <li>Verification selfies and ID images</li>
+    <li>Favourites, blocks and settings</li>
+    <li>Your phone number and email (a one-way hash is kept for 1 year only to stop banned accounts rejoining)</li>
+  </ul>
+  <h2>What we keep</h2>
+  <ul>
+    <li>Purchase and call billing records, up to 8 years, as Indian tax and company law require</li>
+    <li>Reports and moderation decisions about the account, for 1 year</li>
+  </ul>
+  <p>Deletion completes 30 days after your request. Logging in to the app before then cancels it. Unused chips can't be refunded, except where the law requires.</p>
+  <p class="muted">Can't receive SMS on that number? Email <a href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a> from the email on your account, or with details we can use to confirm the account is yours.</p>
+</main>
+<footer><a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms</a></footer>
+<script>
+const API = "{{API_BASE_URL}}"; // e.g. https://api.voiceconnect.example/v1/
+const status = document.getElementById("status");
+let requestId = null;
+document.getElementById("start").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  status.textContent = "Sending code…";
+  try {
+    const r = await fetch(API + "public/deletion/otp", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mobile: document.getElementById("mobile").value})});
+    if (!r.ok) throw new Error();
+    requestId = (await r.json()).requestId;
+    document.getElementById("start").hidden = true;
+    document.getElementById("confirm").hidden = false;
+    status.textContent = "If this number has an account, we've sent it a code.";
+  } catch { status.textContent = "Couldn't send a code. Please try again or email us."; status.className = "err"; }
+});
+document.getElementById("confirm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await fetch(API + "public/deletion/confirm", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({requestId, code: document.getElementById("code").value})});
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    document.getElementById("confirm").hidden = true;
+    status.className = "ok";
+    status.textContent = "Done. Your account will be deleted on " + new Date(d.scheduledForEpochMs).toLocaleDateString("en-IN", {dateStyle: "long"}) + ".";
+  } catch { status.textContent = "That code didn't work. Check it and try again."; status.className = "err"; }
+});
+</script>
+</body>
+</html>

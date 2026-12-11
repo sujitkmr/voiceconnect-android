@@ -1,0 +1,350 @@
+package com.voiceconnect.app.data.demo
+
+import android.net.Uri
+import com.voiceconnect.app.data.AlternativeBillingOrder
+import com.voiceconnect.app.data.AppException
+import com.voiceconnect.app.data.AuthRepository
+import com.voiceconnect.app.data.AuthSession
+import com.voiceconnect.app.data.CallReceipt
+import com.voiceconnect.app.data.CallRepository
+import com.voiceconnect.app.data.CallTicket
+import com.voiceconnect.app.data.DeletionReceipt
+import com.voiceconnect.app.data.DiscoveryQuery
+import com.voiceconnect.app.data.DiscoveryRepository
+import com.voiceconnect.app.data.NotificationRepository
+import com.voiceconnect.app.data.OtpTicket
+import com.voiceconnect.app.data.ProfileRepository
+import com.voiceconnect.app.data.ReportSummary
+import com.voiceconnect.app.data.SafetyRepository
+import com.voiceconnect.app.data.WalletRepository
+import com.voiceconnect.core.domain.AgeCheck
+import com.voiceconnect.core.domain.AgePolicy
+import com.voiceconnect.core.domain.Validators
+import com.voiceconnect.core.model.AccountStatus
+import com.voiceconnect.core.model.AppNotification
+import com.voiceconnect.core.model.CallDirection
+import com.voiceconnect.core.model.CallOutcome
+import com.voiceconnect.core.model.CallRecord
+import com.voiceconnect.core.model.MyProfile
+import com.voiceconnect.core.model.Page
+import com.voiceconnect.core.model.PrivacySettings
+import com.voiceconnect.core.model.Profile
+import com.voiceconnect.core.model.TransactionStatus
+import com.voiceconnect.core.model.TransactionType
+import com.voiceconnect.core.model.VerificationStatus
+import com.voiceconnect.core.model.WalletTransaction
+import com.voiceconnect.core.payment.CallMeter
+import com.voiceconnect.core.payment.ChipCatalog
+import com.voiceconnect.core.payment.ChipLedger
+import com.voiceconnect.core.payment.PackOffer
+import com.voiceconnect.core.safety.ContentScreen
+import com.voiceconnect.core.safety.ReportReason
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * In-memory backend for the `demo` build flavour: development, UI tests and store screenshots.
+ * It applies the same rules as the server (age gate, content screen, ledger, call metering) so the
+ * app behaves realistically. It is not shipped in the `prod` flavour.
+ *
+ * Demo sign-in: any valid Indian mobile number, code 123456.
+ */
+class DemoBackend :
+    AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
+    CallRepository, SafetyRepository, NotificationRepository {
+
+    private val mutex = Mutex()
+    private val ledger = ChipLedger()
+    private val catalog = ChipCatalog.DEFAULT
+    private val screen = ContentScreen()
+    private val now get() = System.currentTimeMillis()
+
+    private val profiles = DemoData.profiles().associateBy { it.id }.toMutableMap()
+    private val favourites = mutableSetOf("p2", "p5")
+    private val blocked = mutableSetOf<String>()
+    private val reports = mutableListOf<ReportSummary>()
+    private val calls = mutableListOf<CallRecord>()
+    private val txns = mutableListOf<WalletTransaction>()
+    private val notifications = DemoData.notifications(now).toMutableList()
+    private val activeCalls = mutableMapOf<String, CallTicket>()
+    private var privacy = PrivacySettings()
+    private var mobile: String? = null
+
+    private val _me = MutableStateFlow<MyProfile?>(null)
+    override val me: StateFlow<MyProfile?> = _me
+    private val _balance = MutableStateFlow(0)
+    override val balance: StateFlow<Int> = _balance
+    private val _unread = MutableStateFlow(notifications.count { !it.read })
+    override val unreadCount: StateFlow<Int> = _unread
+
+    init {
+        // Welcome credit so reviewers can place a test call without paying.
+        ledger.creditPurchase("welcome-bonus", 10, 0, now)
+        txns += WalletTransaction("t0", TransactionType.ADJUSTMENT, 10, null, TransactionStatus.COMPLETED, now, "welcome-bonus", "Welcome chips")
+        _balance.value = ledger.balance
+    }
+
+    private suspend fun net() = delay(350)
+
+    // ---- Auth ----
+
+    override suspend fun sendMobileOtp(mobile: String): OtpTicket {
+        net()
+        val n = Validators.normaliseIndianMobile(mobile)
+        Validators.mobileError(n)?.let { throw AppException(it) }
+        this.mobile = n
+        return OtpTicket(UUID.randomUUID().toString(), 30, Validators.maskMobile(n))
+    }
+
+    override suspend fun verifyMobileOtp(requestId: String, code: String): AuthSession {
+        net()
+        if (code != DEMO_OTP) throw AppException("That code is not correct. Check the SMS and try again.")
+        val existing = _me.value
+        if (existing == null) {
+            _me.value = MyProfile(
+                id = "me", fullName = "", displayName = "", dateOfBirth = "", city = "", state = "",
+                languages = emptyList(), bio = "", interests = emptyList(), avatarUrl = null,
+                phoneVerified = true, email = null, emailVerified = false,
+                selfieStatus = VerificationStatus.NOT_STARTED, idStatus = VerificationStatus.NOT_STARTED,
+                status = AccountStatus.ONBOARDING,
+            )
+        }
+        return AuthSession("me", "demo-token-${UUID.randomUUID()}", isNewUser = existing == null)
+    }
+
+    override suspend fun sendEmailOtp(email: String): OtpTicket {
+        net()
+        Validators.emailError(email)?.let { throw AppException(it) }
+        update { it.copy(email = email.trim(), emailVerified = false) }
+        return OtpTicket(UUID.randomUUID().toString(), 30, email.trim())
+    }
+
+    override suspend fun verifyEmailOtp(requestId: String, code: String) {
+        net()
+        if (code != DEMO_OTP) throw AppException("That code is not correct.")
+        update { it.copy(emailVerified = true) }
+    }
+
+    override suspend fun logout() {
+        net()
+    }
+
+    // ---- Profile ----
+
+    private fun update(f: (MyProfile) -> MyProfile) {
+        _me.value = _me.value?.let(f)
+    }
+
+    override suspend fun refresh() {
+        _balance.value = ledger.balance
+    }
+
+    override suspend fun saveBasics(fullName: String, dateOfBirth: LocalDate, city: String, state: String, avatar: Uri?) {
+        net()
+        if (AgePolicy.check(dateOfBirth, LocalDate.now()) !is AgeCheck.Adult) throw AppException("VoiceConnect is only for people aged 18 and over.")
+        Validators.nameError(fullName)?.let { throw AppException(it) }
+        if (screen.screen(fullName).isNotEmpty()) throw AppException("Please use your real name without contact details.")
+        update {
+            it.copy(
+                fullName = fullName.trim(),
+                displayName = fullName.trim().substringBefore(' '),
+                dateOfBirth = dateOfBirth.toString(),
+                city = city.trim(), state = state.trim(),
+                avatarUrl = avatar?.toString() ?: it.avatarUrl,
+            )
+        }
+    }
+
+    override suspend fun saveDetails(languages: List<String>, bio: String, interests: List<String>) {
+        net()
+        if (languages.isEmpty()) throw AppException("Pick at least one language.")
+        val issues = screen.screen(bio)
+        if (issues.isNotEmpty()) throw AppException(issues.first().message)
+        update { it.copy(languages = languages, bio = bio.trim(), interests = interests) }
+    }
+
+    override suspend fun uploadSelfie(photo: Uri) {
+        delay(900)
+        update { it.copy(selfieStatus = VerificationStatus.PENDING) }
+    }
+
+    override suspend fun uploadIdDocument(document: Uri) {
+        delay(900)
+        update { it.copy(idStatus = VerificationStatus.PENDING) }
+    }
+
+    override suspend fun privacy(): PrivacySettings = privacy
+
+    override suspend fun updatePrivacy(settings: PrivacySettings) {
+        net()
+        privacy = settings
+    }
+
+    override suspend fun completeOnboarding(legalVersion: String) {
+        net()
+        update { it.copy(status = AccountStatus.UNDER_REVIEW) }
+        // In the demo the review completes straight away so every screen can be tried.
+        update { it.copy(status = AccountStatus.ACTIVE) }
+    }
+
+    override suspend fun requestAccountDeletion(): DeletionReceipt {
+        net()
+        update { it.copy(status = AccountStatus.PENDING_DELETION) }
+        return DeletionReceipt("del-${UUID.randomUUID()}", now + 30L * 24 * 3600 * 1000)
+    }
+
+    override suspend fun cancelAccountDeletion() {
+        net()
+        update { it.copy(status = AccountStatus.ACTIVE) }
+    }
+
+    // ---- Discovery ----
+
+    override suspend fun page(query: DiscoveryQuery, key: String?, pageSize: Int): Page<Profile> {
+        net()
+        val q = query.search.trim().lowercase()
+        val all = profiles.values
+            .filter { it.id !in blocked }
+            .filter { !query.favouritesOnly || it.id in favourites }
+            .filter { !query.onlineOnly || it.isOnline }
+            .filter { query.language == null || query.language in it.languages }
+            .filter {
+                q.isEmpty() || it.displayName.lowercase().contains(q) || it.city.lowercase().contains(q) ||
+                    it.state.lowercase().contains(q) || it.languages.any { l -> l.contains(q) }
+            }
+            .sortedWith(compareByDescending<Profile> { it.isOnline }.thenBy { it.id.drop(1).toInt() })
+            .map { it.copy(isFavorite = it.id in favourites) }
+        val start = key?.toIntOrNull() ?: 0
+        val items = all.drop(start).take(pageSize)
+        val next = if (start + pageSize < all.size) (start + pageSize).toString() else null
+        return Page(items, next)
+    }
+
+    override suspend fun profile(id: String): Profile {
+        net()
+        val p = profiles[id] ?: throw AppException("This profile is no longer available.")
+        return p.copy(isFavorite = id in favourites)
+    }
+
+    override suspend fun setFavourite(id: String, favourite: Boolean) {
+        if (favourite) favourites += id else favourites -= id
+    }
+
+    // ---- Wallet ----
+
+    override suspend fun offers(): List<PackOffer> = catalog.offers(emptyList(), now)
+
+    override suspend fun verifyPlayPurchase(productId: String, purchaseToken: String, orderId: String?): Int = mutex.withLock {
+        net()
+        val offer = offers().firstOrNull { it.pack.productId == productId } ?: throw AppException("Unknown product.")
+        val result = ledger.creditPurchase(purchaseToken, offer.pack.chips, offer.promoChips, now)
+        if (result is ChipLedger.Result.Applied) {
+            txns += WalletTransaction(
+                UUID.randomUUID().toString(), TransactionType.PURCHASE, offer.totalChips, offer.pack.pricePaise,
+                TransactionStatus.COMPLETED, now, orderId ?: purchaseToken.take(12), "Bought ${offer.totalChips} chips",
+            )
+        }
+        _balance.value = ledger.balance
+        ledger.balance
+    }
+
+    override suspend fun createAlternativeBillingOrder(productId: String, externalTransactionToken: String): AlternativeBillingOrder {
+        throw AppException("UPI payments are not available yet.")
+    }
+
+    override suspend fun transactions(key: String?, pageSize: Int): Page<WalletTransaction> {
+        net()
+        val all = txns.sortedByDescending { it.createdAtEpochMs }
+        val start = key?.toIntOrNull() ?: 0
+        return Page(all.drop(start).take(pageSize), if (start + pageSize < all.size) (start + pageSize).toString() else null)
+    }
+
+    // ---- Calls ----
+
+    override suspend fun startCall(peerId: String): CallTicket = mutex.withLock {
+        net()
+        val peer = profiles[peerId] ?: throw AppException("This profile is no longer available.")
+        if (peerId in blocked) throw AppException("You have blocked this person.")
+        if (!peer.isOnline) throw AppException("${peer.displayName} is offline right now.")
+        val meter = CallMeter(peer.ratePerMinuteChips)
+        if (!meter.canStart(ledger.balance)) throw AppException("You need at least ${peer.ratePerMinuteChips} chips to start this call.")
+        val ticket = CallTicket(UUID.randomUUID().toString(), peerId, peer.ratePerMinuteChips, ledger.balance, meter.graceSeconds, "demo")
+        activeCalls[ticket.callId] = ticket
+        ticket
+    }
+
+    override suspend fun endCall(callId: String, connectedSeconds: Int): CallReceipt = mutex.withLock {
+        val ticket = activeCalls.remove(callId) ?: throw AppException("Call not found.")
+        val meter = CallMeter(ticket.ratePerMinuteChips, ticket.graceSeconds)
+        val billable = meter.maxConnectedSeconds(ledger.balance)?.let { connectedSeconds.coerceAtMost(it) } ?: connectedSeconds
+        val charge = meter.chargeFor(billable)
+        ledger.chargeCall(callId, charge, now)
+        val peer = profiles.getValue(ticket.peerId)
+        calls += CallRecord(
+            callId, peer.id, peer.displayName, peer.avatarUrl, CallDirection.OUTGOING, now - connectedSeconds * 1000L,
+            connectedSeconds, charge, if (connectedSeconds > 0) CallOutcome.COMPLETED else CallOutcome.MISSED,
+        )
+        if (charge > 0) {
+            txns += WalletTransaction(
+                UUID.randomUUID().toString(), TransactionType.CALL_CHARGE, -charge, null, TransactionStatus.COMPLETED,
+                now, callId, "Call with ${peer.displayName}",
+            )
+        }
+        _balance.value = ledger.balance
+        CallReceipt(callId, connectedSeconds, charge, ledger.balance)
+    }
+
+    override suspend fun history(key: String?, pageSize: Int): Page<CallRecord> {
+        net()
+        val all = calls.sortedByDescending { it.startedAtEpochMs }
+        val start = key?.toIntOrNull() ?: 0
+        return Page(all.drop(start).take(pageSize), if (start + pageSize < all.size) (start + pageSize).toString() else null)
+    }
+
+    // ---- Safety ----
+
+    override suspend fun report(userId: String, reason: ReportReason, note: String, callId: String?, alsoBlock: Boolean) {
+        net()
+        val name = profiles[userId]?.displayName ?: "User"
+        reports += ReportSummary(UUID.randomUUID().toString(), name, reason.label, "Under review", now)
+        if (alsoBlock) blocked += userId
+    }
+
+    override suspend fun block(userId: String) {
+        net()
+        blocked += userId
+        favourites -= userId
+    }
+
+    override suspend fun unblock(userId: String) {
+        net()
+        blocked -= userId
+    }
+
+    override suspend fun blockedUsers(): List<Profile> = blocked.mapNotNull { profiles[it] }
+
+    override suspend fun myReports(): List<ReportSummary> = reports.sortedByDescending { it.createdAtEpochMs }
+
+    // ---- Notifications ----
+
+    override suspend fun page(key: String?, pageSize: Int): Page<AppNotification> {
+        net()
+        val start = key?.toIntOrNull() ?: 0
+        val all = notifications.sortedByDescending { it.createdAtEpochMs }
+        return Page(all.drop(start).take(pageSize), if (start + pageSize < all.size) (start + pageSize).toString() else null)
+    }
+
+    override suspend fun markAllRead() {
+        notifications.replaceAll { it.copy(read = true) }
+        _unread.value = 0
+    }
+
+    companion object {
+        const val DEMO_OTP = "123456"
+    }
+}

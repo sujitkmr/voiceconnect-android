@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoiceConnect</string>
+    <string name="tagline">Talk • Connect • Make Friends</string>
+    <string name="call_channel_name">Active calls</string>
+    <string name="call_channel_desc">Shows while a voice call is in progress</string>
+    <string name="general_channel_name">Account updates</string>
+    <string name="call_ongoing">Call in progress</string>
+    <string name="call_ongoing_with">On a call with %1$s</string>
+    <string name="end_call">End call</string>
+</resources>
