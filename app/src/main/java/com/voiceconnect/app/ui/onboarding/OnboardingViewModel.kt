@@ -72,6 +72,12 @@ class OnboardingViewModel(
 
     fun clearError() = _state.update { it.copy(error = null) }
 
+    /** Forgets every answer, so a second person signing up on this phone starts from a blank form. */
+    fun reset() {
+        timer?.cancel()
+        _state.value = OnboardingState()
+    }
+
     private fun launchTask(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (_state.value.loading) return
         viewModelScope.launch {

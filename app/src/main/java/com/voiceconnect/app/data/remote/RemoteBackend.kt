@@ -7,6 +7,7 @@ import com.voiceconnect.app.data.AlternativeBillingOrder
 import com.voiceconnect.app.data.AppException
 import com.voiceconnect.app.data.AuthRepository
 import com.voiceconnect.app.data.AuthSession
+import com.voiceconnect.app.data.Backend
 import com.voiceconnect.app.data.CallReceipt
 import com.voiceconnect.app.data.CallRepository
 import com.voiceconnect.app.data.CallTicket
@@ -52,8 +53,9 @@ class RemoteBackend(
     private val context: Context,
     private val accessToken: () -> String?,
     okHttp: OkHttpClient,
-) : AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
-    CallRepository, SafetyRepository, NotificationRepository {
+    /** Called when the server rejects the saved login (expired, revoked or account removed). */
+    private val onUnauthorized: () -> Unit,
+) : Backend {
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -83,6 +85,8 @@ class RemoteBackend(
     private suspend fun <T> call(block: suspend () -> T): T = try {
         block()
     } catch (e: HttpException) {
+        // Only a request sent with a token can mean "your login ended"; a wrong OTP before sign-in is not that.
+        if (e.code() == 401 && accessToken() != null) onUnauthorized()
         val msg = when (e.code()) {
             400, 422 -> "Please check the details and try again."
             401 -> "Your session has ended. Please sign in again."
@@ -185,4 +189,10 @@ class RemoteBackend(
         api.notifications(key, pageSize).let { Page(it.items, it.nextCursor) }
     }
     override suspend fun markAllRead() { call { api.markAllRead() }; _unread.value = 0 }
+
+    override fun clearLocalState() {
+        _me.value = null
+        _balance.value = 0
+        _unread.value = 0
+    }
 }

@@ -133,8 +133,7 @@ fun MyProfileScreen(
             onConfirm = {
                 confirmLogout = false
                 scope.launch {
-                    container.auth.logout()
-                    container.session.clear()
+                    container.endSession(notifyServer = true)
                     onLoggedOut()
                 }
             },
@@ -226,7 +225,7 @@ fun DeleteAccountScreen(snackbar: SnackbarHostState, onBack: () -> Unit, onDelet
     var busy by remember { mutableStateOf(false) }
     var scheduled by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxSize().background(VcColors.Background)) {
-        GradientTopBar("Delete account", onBack)
+        GradientTopBar("Delete account", if (scheduled != null) onDeleted else onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (scheduled != null) {
                 VcCard {
@@ -260,7 +259,7 @@ fun DeleteAccountScreen(snackbar: SnackbarHostState, onBack: () -> Unit, onDelet
                 scope.launch {
                     try {
                         val r = container.profile.requestAccountDeletion()
-                        container.session.clear()
+                        container.endSession(notifyServer = false)
                         scheduled = r.scheduledForEpochMs
                     } catch (e: AppException) {
                         snackbar.showSnackbar(e.userMessage)

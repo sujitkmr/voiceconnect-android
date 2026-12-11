@@ -5,6 +5,7 @@ import com.voiceconnect.app.data.AlternativeBillingOrder
 import com.voiceconnect.app.data.AppException
 import com.voiceconnect.app.data.AuthRepository
 import com.voiceconnect.app.data.AuthSession
+import com.voiceconnect.app.data.Backend
 import com.voiceconnect.app.data.CallReceipt
 import com.voiceconnect.app.data.CallRepository
 import com.voiceconnect.app.data.CallTicket
@@ -54,9 +55,7 @@ import java.util.UUID
  *
  * Demo sign-in: any valid Indian mobile number, code 123456.
  */
-class DemoBackend :
-    AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
-    CallRepository, SafetyRepository, NotificationRepository {
+class DemoBackend : Backend {
 
     private val mutex = Mutex()
     private val ledger = ChipLedger()
@@ -132,6 +131,11 @@ class DemoBackend :
 
     override suspend fun logout() {
         net()
+    }
+
+    /** The demo "server" lives in memory, so its data is kept; only the signed-in profile is forgotten. */
+    override fun clearLocalState() {
+        _me.value = null
     }
 
     // ---- Profile ----

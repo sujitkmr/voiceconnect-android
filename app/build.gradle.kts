@@ -35,11 +35,13 @@ android {
             applicationIdSuffix = ".demo"
             versionNameSuffix = "-demo"
             buildConfigField("boolean", "DEMO_BACKEND", "true")
+            buildConfigField("String", "DEMO_OTP_HINT", "\"123456\"")
             buildConfigField("String", "API_BASE_URL", "\"https://localhost.invalid/\"")
         }
         create("prod") {
             dimension = "backend"
             buildConfigField("boolean", "DEMO_BACKEND", "false")
+            buildConfigField("String", "DEMO_OTP_HINT", "\"\"")
             buildConfigField("String", "API_BASE_URL", "\"https://api.voiceconnect.example/v1/\"")
         }
     }

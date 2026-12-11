@@ -111,3 +111,11 @@ interface NotificationRepository {
     suspend fun page(key: String?, pageSize: Int): Page<AppNotification>
     suspend fun markAllRead()
 }
+
+/** Everything the app needs from a server. Implemented by the demo (in-memory) and prod (HTTPS) backends. */
+interface Backend :
+    AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
+    CallRepository, SafetyRepository, NotificationRepository {
+    /** Forgets everything cached in memory for the signed-in user (profile, balance, unread count). */
+    fun clearLocalState()
+}

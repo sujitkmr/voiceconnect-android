@@ -58,7 +58,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.voiceconnect.app.BuildConfig
-import com.voiceconnect.app.data.demo.DemoBackend
 import com.voiceconnect.app.ui.components.InfoStrip
 import com.voiceconnect.app.ui.components.LogoMark
 import com.voiceconnect.app.ui.components.OtpField
@@ -231,7 +230,7 @@ fun MobileScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> 
         Text("+91 India", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         InfoStrip(Icons.Outlined.Shield, "Your number is safe with us. It is never shown to other users.")
         if (BuildConfig.DEMO_BACKEND) {
-            Text("Demo build: use any valid number and code ${DemoBackend.DEMO_OTP}.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+            Text("Demo build: use any valid number and code ${BuildConfig.DEMO_OTP_HINT}.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
     }
 }

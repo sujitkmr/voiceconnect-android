@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -88,6 +89,18 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
     val dest = entry?.destination
     val showBar = dest != null && (dest.hasRoute(HomeRoute::class) || dest.hasRoute(CallsRoute::class) || dest.hasRoute(WalletRoute::class) || dest.hasRoute(SafetyRoute::class))
 
+    val container = com.voiceconnect.app.ui.appContainer()
+    val toWelcome: () -> Unit = {
+        onboarding.reset()
+        nav.goWelcomeClearingBackStack()
+    }
+    LaunchedEffect(Unit) {
+        container.sessionExpired.collect {
+            toWelcome()
+            snackbar.showSnackbar("Your session has ended. Please log in again.")
+        }
+    }
+
     val start: Any = when {
         signedIn && onboarded -> HomeRoute
         signedIn -> AgeGateRoute(loginFlow = true)
@@ -128,7 +141,7 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
                 exitTransition = { fadeOut(tween(150)) },
             ) {
                 onboardingGraph(nav, onboarding)
-                mainGraph(nav, snackbar)
+                mainGraph(nav, snackbar, toWelcome)
             }
         }
     }
@@ -215,7 +228,7 @@ private fun androidx.navigation.NavGraphBuilder.onboardingGraph(nav: NavHostCont
 
 private fun graphIdOf(nav: NavHostController) = nav.graph.id
 
-private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController, snackbar: SnackbarHostState) {
+private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController, snackbar: SnackbarHostState, toWelcome: () -> Unit) {
     composable<HomeRoute> {
         HomeScreen(
             snackbar = snackbar,
@@ -267,12 +280,12 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
             onPrivacy = { nav.navigate(PrivacySettingsRoute) },
             onLegal = { nav.navigate(LegalRoute(it.name)) },
             onDelete = { nav.navigate(DeleteAccountRoute) },
-            onLoggedOut = { nav.goWelcomeClearingBackStack() },
+            onLoggedOut = toWelcome,
         )
     }
     composable<EditProfileRoute> { EditProfileScreen(snackbar, onBack = { nav.popBackStack() }) }
     composable<PrivacySettingsRoute> { PrivacySettingsScreen(snackbar, onBack = { nav.popBackStack() }) }
-    composable<DeleteAccountRoute> { DeleteAccountScreen(snackbar, onBack = { nav.popBackStack() }, onDeleted = { nav.goWelcomeClearingBackStack() }) }
+    composable<DeleteAccountRoute> { DeleteAccountScreen(snackbar, onBack = { nav.popBackStack() }, onDeleted = toWelcome) }
     composable<LegalRoute> { e ->
         val r = e.toRoute<LegalRoute>()
         LegalScreen(LegalDoc.valueOf(r.doc), onBack = { nav.popBackStack() })
