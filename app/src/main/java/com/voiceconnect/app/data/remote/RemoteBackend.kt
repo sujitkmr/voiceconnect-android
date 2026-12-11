@@ -7,9 +7,12 @@ import com.voiceconnect.app.data.AlternativeBillingOrder
 import com.voiceconnect.app.data.AppException
 import com.voiceconnect.app.data.AuthRepository
 import com.voiceconnect.app.data.AuthSession
+import com.voiceconnect.app.data.Backend
 import com.voiceconnect.app.data.CallReceipt
 import com.voiceconnect.app.data.CallRepository
+import com.voiceconnect.app.data.CallStatus
 import com.voiceconnect.app.data.CallTicket
+import com.voiceconnect.app.data.IncomingCall
 import com.voiceconnect.app.data.DeletionReceipt
 import com.voiceconnect.app.data.DiscoveryQuery
 import com.voiceconnect.app.data.DiscoveryRepository
@@ -52,8 +55,9 @@ class RemoteBackend(
     private val context: Context,
     private val accessToken: () -> String?,
     okHttp: OkHttpClient,
-) : AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
-    CallRepository, SafetyRepository, NotificationRepository {
+    /** Called when the server rejects the saved login (expired, revoked or account removed). */
+    private val onUnauthorized: () -> Unit,
+) : Backend {
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -83,7 +87,12 @@ class RemoteBackend(
     private suspend fun <T> call(block: suspend () -> T): T = try {
         block()
     } catch (e: HttpException) {
-        val msg = when (e.code()) {
+        // Only a request sent with a token can mean "your login ended"; a wrong OTP before sign-in is not that.
+        if (e.code() == 401 && accessToken() != null) onUnauthorized()
+        val serverMessage = runCatching {
+            e.response()?.errorBody()?.string()?.let { json.decodeFromString(ErrorBody.serializer(), it).message }
+        }.getOrNull()
+        val msg = serverMessage?.takeIf { it.isNotBlank() && e.code() != 401 && e.code() < 500 } ?: when (e.code()) {
             400, 422 -> "Please check the details and try again."
             401 -> "Your session has ended. Please sign in again."
             402 -> "You don't have enough chips for this."
@@ -128,6 +137,8 @@ class RemoteBackend(
     override suspend fun saveDetails(languages: List<String>, bio: String, interests: List<String>) {
         _me.value = call { api.saveDetails(DetailsRequest(languages, bio.trim(), interests)) }
     }
+    override suspend fun updateAvatar(photo: Uri) { _me.value = call { api.uploadAvatar(filePart("file", photo)) } }
+    override suspend fun registerPushToken(token: String) { runCatching { api.pushToken(PushTokenRequest(token)) } }
     override suspend fun uploadSelfie(photo: Uri) { _me.value = call { api.uploadSelfie(filePart("file", photo)) } }
     override suspend fun uploadIdDocument(document: Uri) { _me.value = call { api.uploadId(filePart("file", document)) } }
     override suspend fun privacy(): PrivacySettings = call { api.privacy() }
@@ -165,6 +176,10 @@ class RemoteBackend(
 
     // Calls
     override suspend fun startCall(peerId: String): CallTicket = call { api.startCall(StartCallRequest(peerId)) }
+    override suspend fun incoming(): List<IncomingCall> = call { api.incomingCalls() }
+    override suspend fun accept(callId: String): CallTicket = call { api.acceptCall(callId) }
+    override suspend fun decline(callId: String) = call { api.declineCall(callId) }
+    override suspend fun heartbeat(callId: String): CallStatus = call { api.heartbeat(callId) }
     override suspend fun endCall(callId: String, connectedSeconds: Int): CallReceipt = call {
         api.endCall(callId, EndCallRequest(connectedSeconds)).also { _balance.value = it.balanceChips }
     }
@@ -185,4 +200,10 @@ class RemoteBackend(
         api.notifications(key, pageSize).let { Page(it.items, it.nextCursor) }
     }
     override suspend fun markAllRead() { call { api.markAllRead() }; _unread.value = 0 }
+
+    override fun clearLocalState() {
+        _me.value = null
+        _balance.value = 0
+        _unread.value = 0
+    }
 }

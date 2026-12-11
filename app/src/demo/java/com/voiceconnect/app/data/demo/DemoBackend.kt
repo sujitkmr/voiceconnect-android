@@ -5,9 +5,12 @@ import com.voiceconnect.app.data.AlternativeBillingOrder
 import com.voiceconnect.app.data.AppException
 import com.voiceconnect.app.data.AuthRepository
 import com.voiceconnect.app.data.AuthSession
+import com.voiceconnect.app.data.Backend
 import com.voiceconnect.app.data.CallReceipt
 import com.voiceconnect.app.data.CallRepository
+import com.voiceconnect.app.data.CallStatus
 import com.voiceconnect.app.data.CallTicket
+import com.voiceconnect.app.data.IncomingCall
 import com.voiceconnect.app.data.DeletionReceipt
 import com.voiceconnect.app.data.DiscoveryQuery
 import com.voiceconnect.app.data.DiscoveryRepository
@@ -54,9 +57,7 @@ import java.util.UUID
  *
  * Demo sign-in: any valid Indian mobile number, code 123456.
  */
-class DemoBackend :
-    AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
-    CallRepository, SafetyRepository, NotificationRepository {
+class DemoBackend : Backend {
 
     private val mutex = Mutex()
     private val ledger = ChipLedger()
@@ -72,6 +73,11 @@ class DemoBackend :
     private val txns = mutableListOf<WalletTransaction>()
     private val notifications = DemoData.notifications(now).toMutableList()
     private val activeCalls = mutableMapOf<String, CallTicket>()
+    private val callStartedAt = mutableMapOf<String, Long>()
+    private val incomingIds = mutableSetOf<String>()
+    /** The demo rings you once, shortly after sign-up, so the incoming-call screen can be tried. */
+    private var demoIncomingAt: Long? = null
+    private var demoIncomingDone = false
     private var privacy = PrivacySettings()
     private var mobile: String? = null
 
@@ -134,6 +140,11 @@ class DemoBackend :
         net()
     }
 
+    /** The demo "server" lives in memory, so its data is kept; only the signed-in profile is forgotten. */
+    override fun clearLocalState() {
+        _me.value = null
+    }
+
     // ---- Profile ----
 
     private fun update(f: (MyProfile) -> MyProfile) {
@@ -190,6 +201,7 @@ class DemoBackend :
         update { it.copy(status = AccountStatus.UNDER_REVIEW) }
         // In the demo the review completes straight away so every screen can be tried.
         update { it.copy(status = AccountStatus.ACTIVE) }
+        if (demoIncomingAt == null) demoIncomingAt = now + 25_000
     }
 
     override suspend fun requestAccountDeletion(): DeletionReceipt {
@@ -197,6 +209,13 @@ class DemoBackend :
         update { it.copy(status = AccountStatus.PENDING_DELETION) }
         return DeletionReceipt("del-${UUID.randomUUID()}", now + 30L * 24 * 3600 * 1000)
     }
+
+    override suspend fun updateAvatar(photo: Uri) {
+        net()
+        update { it.copy(avatarUrl = photo.toString()) }
+    }
+
+    override suspend fun registerPushToken(token: String) = Unit
 
     override suspend fun cancelAccountDeletion() {
         net()
@@ -275,18 +294,53 @@ class DemoBackend :
         if (!meter.canStart(ledger.balance)) throw AppException("You need at least ${peer.ratePerMinuteChips} chips to start this call.")
         val ticket = CallTicket(UUID.randomUUID().toString(), peerId, peer.ratePerMinuteChips, ledger.balance, meter.graceSeconds, "demo")
         activeCalls[ticket.callId] = ticket
+        callStartedAt[ticket.callId] = now
         ticket
+    }
+
+    override suspend fun incoming(): List<IncomingCall> {
+        val at = demoIncomingAt ?: return emptyList()
+        if (demoIncomingDone || now < at || now > at + 45_000 || activeCalls.isNotEmpty()) return emptyList()
+        val p = profiles.getValue("p1")
+        return listOf(IncomingCall(DEMO_INCOMING_ID, p.id, p.displayName, p.avatarUrl, p.city, at))
+    }
+
+    override suspend fun accept(callId: String): CallTicket = mutex.withLock {
+        net()
+        if (callId != DEMO_INCOMING_ID || demoIncomingDone) throw AppException("This call has ended.")
+        demoIncomingDone = true
+        val peer = profiles.getValue("p1")
+        val ticket = CallTicket(callId, peer.id, peer.ratePerMinuteChips, ledger.balance, 10, "demo")
+        activeCalls[callId] = ticket
+        incomingIds += callId
+        callStartedAt[callId] = now - 10_000
+        ticket
+    }
+
+    override suspend fun decline(callId: String) {
+        demoIncomingDone = true
+        val peer = profiles.getValue("p1")
+        calls += CallRecord(callId, peer.id, peer.displayName, peer.avatarUrl, CallDirection.INCOMING, now, 0, 0, CallOutcome.DECLINED)
+    }
+
+    /** Simulated server: an outgoing call rings for about 3 seconds, then is answered. */
+    override suspend fun heartbeat(callId: String): CallStatus {
+        val started = callStartedAt[callId] ?: return CallStatus(callId, "ENDED", 0, "HANGUP")
+        if (callId !in activeCalls) return CallStatus(callId, "ENDED", 0, "HANGUP")
+        val elapsed = now - started
+        return if (elapsed < 3_000) CallStatus(callId, "RINGING") else CallStatus(callId, "CONNECTED", ((elapsed - 3_000) / 1000).toInt())
     }
 
     override suspend fun endCall(callId: String, connectedSeconds: Int): CallReceipt = mutex.withLock {
         val ticket = activeCalls.remove(callId) ?: throw AppException("Call not found.")
+        val incoming = callId in incomingIds
         val meter = CallMeter(ticket.ratePerMinuteChips, ticket.graceSeconds)
         val billable = meter.maxConnectedSeconds(ledger.balance)?.let { connectedSeconds.coerceAtMost(it) } ?: connectedSeconds
-        val charge = meter.chargeFor(billable)
-        ledger.chargeCall(callId, charge, now)
+        val charge = if (incoming) 0 else meter.chargeFor(billable)
+        if (charge > 0) ledger.chargeCall(callId, charge, now)
         val peer = profiles.getValue(ticket.peerId)
         calls += CallRecord(
-            callId, peer.id, peer.displayName, peer.avatarUrl, CallDirection.OUTGOING, now - connectedSeconds * 1000L,
+            callId, peer.id, peer.displayName, peer.avatarUrl, if (incoming) CallDirection.INCOMING else CallDirection.OUTGOING, now - connectedSeconds * 1000L,
             connectedSeconds, charge, if (connectedSeconds > 0) CallOutcome.COMPLETED else CallOutcome.MISSED,
         )
         if (charge > 0) {
@@ -346,5 +400,6 @@ class DemoBackend :
 
     companion object {
         const val DEMO_OTP = "123456"
+        private const val DEMO_INCOMING_ID = "demo-incoming-1"
     }
 }

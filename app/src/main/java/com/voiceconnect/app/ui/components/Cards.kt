@@ -53,10 +53,10 @@ fun VcCard(
     Column(
         modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.pressable(pressedScale = 0.98f, onClick = onClick) else Modifier)
             .clip(CardShape)
             .background(background)
             .border(1.dp, borderColor, CardShape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(14.dp),
         content = content,
     )
@@ -77,10 +77,10 @@ fun ProfileCard(
     Row(
         modifier
             .fillMaxWidth()
+            .pressable(pressedScale = 0.98f, onClick = onOpen)
             .clip(CardShape)
             .background(Color.White)
             .border(1.dp, VcColors.CardBorder, CardShape)
-            .clickable(onClickLabel = "View profile", onClick = onOpen)
             .padding(12.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -177,8 +177,8 @@ fun SettingRow(
     trailingText: String? = null,
 ) {
     val clickModifier = when {
-        checked != null && onCheckedChange != null -> Modifier.clickable(role = Role.Switch) { onCheckedChange(!checked) }
-        onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+        checked != null && onCheckedChange != null -> Modifier.pressable(role = Role.Switch, pressedScale = 0.98f) { onCheckedChange(!checked) }
+        onClick != null -> Modifier.pressable(pressedScale = 0.98f, onClick = onClick)
         else -> Modifier
     }
     Row(

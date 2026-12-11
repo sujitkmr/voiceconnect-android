@@ -36,6 +36,7 @@ interface ProfileRepository {
     suspend fun refresh()
     suspend fun saveBasics(fullName: String, dateOfBirth: LocalDate, city: String, state: String, avatar: Uri?)
     suspend fun saveDetails(languages: List<String>, bio: String, interests: List<String>)
+    suspend fun updateAvatar(photo: Uri)
     suspend fun uploadSelfie(photo: Uri)
     suspend fun uploadIdDocument(document: Uri)
     suspend fun privacy(): PrivacySettings
@@ -44,6 +45,8 @@ interface ProfileRepository {
     suspend fun completeOnboarding(legalVersion: String)
     suspend fun requestAccountDeletion(): DeletionReceipt
     suspend fun cancelAccountDeletion()
+    /** Firebase Cloud Messaging token, so the server can ring this phone when the app is closed. */
+    suspend fun registerPushToken(token: String)
 }
 
 @Serializable
@@ -84,13 +87,38 @@ data class CallTicket(
     val balanceChips: Int,
     val graceSeconds: Int,
     val rtcToken: String,
+    /** Voice provider (Agora) app ID; empty when the server has no voice provider configured. */
+    val rtcAppId: String = "",
+    val rtcChannel: String = "",
+    val rtcUid: Int = 0,
 )
+
+/** A call ringing for the signed-in user. */
+@Serializable
+data class IncomingCall(
+    val callId: String,
+    val callerId: String,
+    val callerName: String,
+    val callerAvatarUrl: String? = null,
+    val callerCity: String = "",
+    val createdAtEpochMs: Long = 0,
+)
+
+/** The server's view of a call: RINGING, CONNECTED or ENDED (with a reason such as DECLINED or MISSED). */
+@Serializable
+data class CallStatus(val callId: String, val status: String, val connectedSeconds: Int = 0, val endReason: String? = null)
 
 @Serializable
 data class CallReceipt(val callId: String, val connectedSeconds: Int, val chipsCharged: Int, val balanceChips: Int)
 
 interface CallRepository {
     suspend fun startCall(peerId: String): CallTicket
+    /** Calls ringing for me right now. Polled while the app is open. */
+    suspend fun incoming(): List<IncomingCall>
+    suspend fun accept(callId: String): CallTicket
+    suspend fun decline(callId: String)
+    /** Keeps the call alive on the server and returns its state, so each side learns when the other answers or hangs up. */
+    suspend fun heartbeat(callId: String): CallStatus
     suspend fun endCall(callId: String, connectedSeconds: Int): CallReceipt
     suspend fun history(key: String?, pageSize: Int): Page<CallRecord>
 }
@@ -110,4 +138,12 @@ interface NotificationRepository {
     val unreadCount: StateFlow<Int>
     suspend fun page(key: String?, pageSize: Int): Page<AppNotification>
     suspend fun markAllRead()
+}
+
+/** Everything the app needs from a server. Implemented by the demo (in-memory) and prod (HTTPS) backends. */
+interface Backend :
+    AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
+    CallRepository, SafetyRepository, NotificationRepository {
+    /** Forgets everything cached in memory for the signed-in user (profile, balance, unread count). */
+    fun clearLocalState()
 }

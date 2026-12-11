@@ -53,6 +53,8 @@ data class OnboardingState(
     val acceptedTerms: Boolean = false,
     val acceptedPrivacy: Boolean = false,
     val acceptedGuidelines: Boolean = false,
+    /** One tick on the mobile screen: "I'm 18 or older and agree to the Terms, Privacy Policy and Guidelines". */
+    val agreed: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
 ) {
@@ -71,6 +73,12 @@ class OnboardingViewModel(
     private var timer: Job? = null
 
     fun clearError() = _state.update { it.copy(error = null) }
+
+    /** Forgets every answer, so a second person signing up on this phone starts from a blank form. */
+    fun reset() {
+        timer?.cancel()
+        _state.value = OnboardingState()
+    }
 
     private fun launchTask(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (_state.value.loading) return
@@ -98,10 +106,16 @@ class OnboardingViewModel(
         }
     }
 
+    // Mobile screen consent (replaces the separate age gate and consent steps)
+    fun setAgreed(v: Boolean) = _state.update {
+        it.copy(agreed = v, acceptedTerms = v, acceptedPrivacy = v, acceptedGuidelines = v, mobileError = null)
+    }
+
     // O3 mobile
     fun setMobile(v: String) = _state.update { it.copy(mobile = v.filter { c -> c.isDigit() }.take(10), mobileError = null) }
 
     fun sendOtp(onSent: () -> Unit) {
+        if (!_state.value.agreed) { _state.update { it.copy(mobileError = "Tick the box to confirm you're 18+ and agree") }; return }
         val err = Validators.mobileError(_state.value.mobile)
         if (err != null) { _state.update { it.copy(mobileError = err) }; return }
         launchTask(onSent) {
@@ -135,7 +149,7 @@ class OnboardingViewModel(
             var onboarded = false
             if (!signedIn.isNewUser) {
                 runCatching { profile.refresh() }
-                onboarded = profile.me.value?.status in setOf(AccountStatus.ACTIVE, AccountStatus.UNDER_REVIEW)
+                onboarded = profile.me.value?.status in setOf(AccountStatus.ACTIVE, AccountStatus.UNDER_REVIEW, AccountStatus.SUSPENDED)
                 if (onboarded) session.markOnboardingComplete()
             }
             result = signedIn.isNewUser to onboarded
@@ -199,6 +213,38 @@ class OnboardingViewModel(
         if (issue != null) { _state.update { it.copy(bioError = issue.message) }; return }
         launchTask(onSaved) { profile.saveDetails(s.languages.toList(), s.bio, s.interests.toList()) }
     }
+
+    /**
+     * The single "About you" step: name, date of birth, languages, optional photo and city.
+     * Saves the profile, default privacy settings and the consent given on the mobile screen, then opens Home.
+     */
+    fun finishSignup(onDone: () -> Unit) {
+        val s = _state.value
+        val errors = buildMap {
+            Validators.nameError(s.fullName)?.let { put("name", it) }
+            if (screen.screen(s.fullName).isNotEmpty()) put("name", "Use your name only, without contact details")
+            if (s.dateOfBirth == null) put("dob", "Select your date of birth")
+        }
+        if (errors.isNotEmpty()) { _state.update { it.copy(fieldErrors = errors) }; return }
+        when (AgePolicy.check(s.dateOfBirth, LocalDate.now())) {
+            is AgeCheck.Adult -> Unit
+            AgeCheck.Underage -> { _state.update { it.copy(blockedUnderage = true) }; return }
+            else -> { _state.update { it.copy(fieldErrors = mapOf("dob" to "Enter a valid date of birth")) }; return }
+        }
+        if (s.languages.isEmpty()) { _state.update { it.copy(error = "Pick at least one language you speak") }; return }
+        val dob = s.dateOfBirth ?: return
+        launchTask(onDone) {
+            profile.saveBasics(s.fullName, dob, s.city, "", s.avatar)
+            profile.saveDetails(s.languages.toList(), "", emptyList())
+            profile.updatePrivacy(s.privacy.copy(availableForCalls = true))
+            profile.completeOnboarding(LEGAL_VERSION)
+            session.markOnboardingComplete()
+        }
+    }
+
+    /** Shows the saved verification state when the Get verified screen is opened from the profile. */
+    fun loadVerification(selfie: VerificationStatus, id: VerificationStatus) =
+        _state.update { it.copy(selfieStatus = selfie, idStatus = id) }
 
     // O8 verification
     fun uploadSelfie(uri: Uri) = launchTask {

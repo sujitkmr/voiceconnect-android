@@ -128,13 +128,24 @@ class BillingManager(
     fun formattedPrice(productId: String): String? = productCache[productId]?.oneTimePurchaseOfferDetails?.formattedPrice
 
     suspend fun purchase(activity: Activity, productId: String) {
+        if (BuildConfig.DEMO_BACKEND) {
+            // Demo build: there is no Play listing to sell from, so simulate a completed purchase. No money is charged.
+            try {
+                val balance = wallet.verifyPlayPurchase(productId, "demo-${java.util.UUID.randomUUID()}", null)
+                events.send(BillingEvent.Credited(balance))
+            } catch (e: AppException) {
+                events.send(BillingEvent.Failed(e.userMessage))
+            }
+            return
+        }
         if (!ensureConnected()) {
             events.send(BillingEvent.Failed("Google Play isn't available. Check that Play Store is installed and signed in."))
             return
         }
         val details = productCache[productId] ?: loadProducts(listOf(productId))[productId]
         if (details == null) {
-            events.send(BillingEvent.Failed("This pack isn't available right now."))
+            // Happens when the app wasn't installed from Google Play, or the packs aren't set up in Play Console yet.
+            events.send(BillingEvent.Failed("Chips can be bought once VoiceConnect is installed from Google Play. This copy was installed directly, so Play can't sell to it yet."))
             return
         }
         val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()

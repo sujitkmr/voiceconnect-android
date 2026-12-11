@@ -57,8 +57,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.runtime.LaunchedEffect
 import com.voiceconnect.app.BuildConfig
-import com.voiceconnect.app.data.demo.DemoBackend
 import com.voiceconnect.app.ui.components.InfoStrip
 import com.voiceconnect.app.ui.components.LogoMark
 import com.voiceconnect.app.ui.components.OtpField
@@ -72,9 +74,12 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** O1 Welcome. */
+/**
+ * Welcome. One button for everyone: new and returning users both continue with their mobile number,
+ * and the server knows which they are.
+ */
 @Composable
-fun WelcomeScreen(onRegister: () -> Unit, onLogin: () -> Unit) {
+fun WelcomeScreen(onContinue: () -> Unit) {
     Box(Modifier.fillMaxSize().background(VcColors.softBrush)) {
         Column(
             Modifier
@@ -103,17 +108,15 @@ fun WelcomeScreen(onRegister: () -> Unit, onLogin: () -> Unit) {
             )
             Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Promise(Icons.Filled.VerifiedUser, "Verified profiles, reviewed by our team")
+                Promise(Icons.Filled.VerifiedUser, "Real people, reviewed by our team")
                 Promise(Icons.Filled.PhonelinkLock, "Your number is never shown to anyone")
                 Promise(Icons.Filled.Flag, "Report or block anyone, any time")
             }
             Spacer(Modifier.height(28.dp))
-            PrimaryButton("Register with Mobile", onRegister, icon = Icons.Filled.Call)
+            PrimaryButton("Continue with mobile number", onContinue, icon = Icons.Filled.Call)
             Spacer(Modifier.height(12.dp))
-            OutlineButton("Log in", onLogin)
-            Spacer(Modifier.height(16.dp))
             Text(
-                "For adults aged 18 and over only.",
+                "New here or coming back, it's the same quick step. For adults aged 18 and over only.",
                 style = MaterialTheme.typography.bodySmall,
                 color = VcColors.TextSecondary,
                 textAlign = TextAlign.Center,
@@ -135,37 +138,20 @@ private fun Promise(icon: ImageVector, text: String) {
 private val DOB_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /**
- * O2 Age gate. Neutral: the picker allows any date and does not reveal the minimum age, so
- * people can't simply pick a qualifying year. An under-18 answer ends onboarding with nothing stored.
+ * Date of birth field with a neutral picker: any date can be chosen and the minimum age isn't
+ * shown, so people can't simply pick a qualifying year.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgeGateScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onAdult: () -> Unit) {
-    if (state.blockedUnderage) {
-        OnboardingScaffold(
-            title = "Sorry, you can't use VoiceConnect",
-            subtitle = "VoiceConnect is only for adults. We haven't saved any of your details.",
-            step = null,
-            onBack = null,
-            hero = Icons.Filled.Block,
-        ) {}
-        return
-    }
+fun DobField(value: LocalDate?, error: String?, onPick: (LocalDate) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
-    OnboardingScaffold(
-        title = "When were you born?",
-        subtitle = "We ask everyone before they sign up. Your date of birth is never shown on your profile.",
-        step = 0,
-        onBack = onBack,
-        hero = Icons.Filled.Cake,
-        bottom = { PrimaryButton("Continue", { vm.confirmAge(onAdult) }, enabled = state.dateOfBirth != null) },
-    ) {
+    Column {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.White)
-                .border(1.dp, if (state.ageError != null) VcColors.Danger else VcColors.LavenderStrong, RoundedCornerShape(14.dp))
+                .border(1.dp, if (error != null) VcColors.Danger else VcColors.LavenderStrong, RoundedCornerShape(14.dp))
                 .clickable(role = Role.Button, onClickLabel = "Choose date of birth") { showPicker = true }
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -173,26 +159,21 @@ fun AgeGateScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () ->
             Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = VcColors.PrimaryDark)
             Spacer(Modifier.width(12.dp))
             Text(
-                state.dateOfBirth?.format(DOB_FORMAT) ?: "Date of birth",
+                value?.format(DOB_FORMAT) ?: "Date of birth",
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (state.dateOfBirth == null) VcColors.TextSecondary else VcColors.TextPrimary,
+                color = if (value == null) VcColors.TextSecondary else VcColors.TextPrimary,
             )
         }
-        state.ageError?.let { Text(it, color = VcColors.Danger, style = MaterialTheme.typography.bodySmall) }
+        error?.let { Text(it, color = VcColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
     }
     if (showPicker) {
         val thisYear = LocalDate.now().year
-        val pickerState = rememberDatePickerState(
-            initialDisplayMode = DisplayMode.Input,
-            yearRange = (thisYear - 100)..thisYear,
-        )
+        val pickerState = rememberDatePickerState(initialDisplayMode = DisplayMode.Input, yearRange = (thisYear - 100)..thisYear)
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        vm.setDateOfBirth(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())
-                    }
+                    pickerState.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
                     showPicker = false
                 }) { Text("OK") }
             },
@@ -201,18 +182,18 @@ fun AgeGateScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () ->
     }
 }
 
-/** O3 Mobile number. */
+/** Step 1 of 2 (sign-up) or 1 of 1 (log in): mobile number, plus one tick for 18+ and the legal terms. */
 @Composable
-fun MobileScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onSent: () -> Unit) {
+fun MobileScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onOpenLegal: (LegalDoc) -> Unit, onSent: () -> Unit) {
     OnboardingScaffold(
-        title = "Verify your mobile number",
-        subtitle = "We'll send a 6-digit code by SMS.",
-        step = 1,
+        title = "Enter your mobile number",
+        subtitle = "We'll send a 6-digit code by SMS. That's all you need to log in.",
+        step = null,
         onBack = onBack,
         error = state.error,
         onErrorShown = vm::clearError,
         hero = Icons.Filled.Sms,
-        bottom = { PrimaryButton("Send OTP", { vm.sendOtp(onSent) }, loading = state.loading) },
+        bottom = { PrimaryButton("Send code", { vm.sendOtp(onSent) }, loading = state.loading, enabled = state.mobile.length == 10 && state.agreed) },
     ) {
         VcTextField(
             value = state.mobile,
@@ -229,26 +210,53 @@ fun MobileScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> 
             modifier = Modifier,
         )
         Text("+91 India", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Checkbox(checked = state.agreed, onCheckedChange = vm::setAgreed, colors = CheckboxDefaults.colors(checkedColor = VcColors.Primary))
+            Text(
+                "I'm 18 or older and I agree to the Terms, Privacy Policy and Community Guidelines.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VcColors.TextPrimary,
+                modifier = Modifier.weight(1f).clickable(role = Role.Checkbox) { vm.setAgreed(!state.agreed) }.padding(vertical = 8.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LegalLink("Terms") { onOpenLegal(LegalDoc.TERMS) }
+            LegalLink("Privacy") { onOpenLegal(LegalDoc.PRIVACY) }
+            LegalLink("Guidelines") { onOpenLegal(LegalDoc.GUIDELINES) }
+        }
         InfoStrip(Icons.Outlined.Shield, "Your number is safe with us. It is never shown to other users.")
         if (BuildConfig.DEMO_BACKEND) {
-            Text("Demo build: use any valid number and code ${DemoBackend.DEMO_OTP}.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+            Text("Demo build: use any valid number and code ${BuildConfig.DEMO_OTP_HINT}.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
     }
 }
 
-/** O4 OTP. */
+@Composable
+private fun LegalLink(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = VcColors.Primary,
+        modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Read $text", onClick = onClick).padding(vertical = 6.dp),
+    )
+}
+
+/** Code entry. It checks the code as soon as the sixth digit is typed, so there is nothing to tap. */
 @Composable
 fun OtpScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onVerified: (Boolean, Boolean) -> Unit) {
+    LaunchedEffect(state.otp) {
+        if (state.otp.length == 6 && !state.loading && state.otpError == null) vm.verifyOtp(onVerified)
+    }
     OnboardingScaffold(
-        title = "Enter OTP",
+        title = "Enter the code",
         subtitle = "We sent a 6-digit code to ${state.otpDestination}",
-        step = 2,
+        step = null,
         onBack = onBack,
         error = state.error,
         onErrorShown = vm::clearError,
         hero = Icons.Filled.MarkEmailRead,
         bottom = {
-            PrimaryButton("Verify & Continue", { vm.verifyOtp(onVerified) }, loading = state.loading, enabled = state.otp.length == 6)
+            PrimaryButton("Verify", { vm.verifyOtp(onVerified) }, loading = state.loading, enabled = state.otp.length == 6)
             TextLinkButton("Change mobile number", onBack)
         },
     ) {
@@ -256,48 +264,10 @@ fun OtpScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Uni
         state.otpError?.let { Text(it, color = VcColors.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally)) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (state.resendIn > 0) {
-                Text("Resend OTP in 00:${state.resendIn.toString().padStart(2, '0')}", style = MaterialTheme.typography.bodyMedium, color = VcColors.TextSecondary)
+                Text("Resend code in 00:${state.resendIn.toString().padStart(2, '0')}", style = MaterialTheme.typography.bodyMedium, color = VcColors.TextSecondary)
             } else {
-                TextLinkButton("Resend OTP", { vm.sendOtp {} })
+                TextLinkButton("Resend code", { vm.sendOtp {} })
             }
         }
-    }
-}
-
-/** O5 Email, optional. */
-@Composable
-fun EmailScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onNext: () -> Unit) {
-    OnboardingScaffold(
-        title = "Add your email",
-        subtitle = "Optional. We use it for receipts and to help you recover your account.",
-        step = 3,
-        onBack = onBack,
-        error = state.error,
-        onErrorShown = vm::clearError,
-        hero = Icons.Filled.Email,
-        bottom = {
-            when {
-                state.emailVerified -> PrimaryButton("Next", onNext)
-                state.emailRequestId == null -> PrimaryButton("Send code", vm::sendEmailOtp, loading = state.loading)
-                else -> PrimaryButton("Verify email", { vm.verifyEmail(onNext) }, loading = state.loading, enabled = state.emailOtp.length == 6)
-            }
-            if (!state.emailVerified) TextLinkButton("Skip for now", onNext)
-        },
-    ) {
-        VcTextField(
-            value = state.email,
-            onValueChange = vm::setEmail,
-            label = "Email",
-            placeholder = "you@example.com",
-            error = state.emailError,
-            keyboardType = KeyboardType.Email,
-            imeAction = ImeAction.Done,
-            readOnly = state.emailRequestId != null,
-        )
-        if (state.emailRequestId != null && !state.emailVerified) {
-            Text("Enter the code we sent to ${state.email}", style = MaterialTheme.typography.bodyMedium, color = VcColors.TextSecondary)
-            OtpField(state.emailOtp, vm::setEmailOtp)
-        }
-        if (state.emailVerified) InfoStrip(Icons.Filled.VerifiedUser, "Email verified")
     }
 }

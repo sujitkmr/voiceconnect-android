@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.filled.Block
 import androidx.core.content.FileProvider
 import com.voiceconnect.app.ui.components.Avatar
 import com.voiceconnect.app.ui.components.FieldLabel
@@ -78,29 +81,43 @@ val INDIAN_STATES = listOf(
     "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 )
 
-/** O6 Personal details. The photo comes from the system Photo Picker, so no storage permission is needed. */
+/**
+ * The only sign-up form: photo (optional), first name, date of birth, languages and city (optional).
+ * Bio, interests and verification can be added later from the profile, so nobody is slowed down here.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PersonalDetailsScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onNext: () -> Unit) {
+fun AboutYouScreen(vm: OnboardingViewModel, state: OnboardingState, onDone: () -> Unit) {
+    if (state.blockedUnderage) {
+        OnboardingScaffold(
+            title = "Sorry, you can't use VoiceConnect",
+            subtitle = "VoiceConnect is only for adults aged 18 and over. Your details have not been saved.",
+            step = null,
+            onBack = null,
+            hero = Icons.Filled.Block,
+        ) {}
+        return
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) vm.setAvatar(uri)
     }
     OnboardingScaffold(
-        title = "Your personal details",
+        title = "Tell us about you",
         subtitle = "Only your first name, age and city are shown to others.",
-        step = 4,
-        onBack = onBack,
+        step = null,
+        onBack = null,
         error = state.error,
         onErrorShown = vm::clearError,
-        bottom = { PrimaryButton("Next", { vm.savePersonal(onNext) }, loading = state.loading) },
+        bottom = { PrimaryButton("Start talking", { vm.finishSignup(onDone) }, loading = state.loading) },
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box {
-                Avatar(state.avatar?.toString(), state.fullName.ifBlank { "You" }, "me", 120.dp)
+                Avatar(state.avatar?.toString(), state.fullName.ifBlank { "You" }, "me", 104.dp)
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 4.dp, y = 4.dp)
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(VcColors.headerBrush)
                         .clickable(role = Role.Button, onClickLabel = "Choose profile photo") {
@@ -109,97 +126,19 @@ fun PersonalDetailsScreen(vm: OnboardingViewModel, state: OnboardingState, onBac
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
             }
-            TextLinkButton(if (state.avatar == null) "Add photo (optional)" else "Change photo", {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            })
+            Text(if (state.avatar == null) "Add a photo (optional)" else "Looks good", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
-        VcTextField(state.fullName, vm::setFullName, "Full name", placeholder = "Priya Sharma", required = true, leadingIcon = Icons.Outlined.Person, error = state.fieldErrors["name"])
-        Column {
-            FieldLabel("Date of birth", required = true)
-            Text(
-                state.dateOfBirth?.format(DateTimeFormatter.ofPattern("d MMM yyyy")) ?: "",
-                style = MaterialTheme.typography.bodyLarge,
-                color = VcColors.TextSecondary,
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
-        VcTextField(state.city, vm::setCity, "City", placeholder = "Bengaluru", required = true, leadingIcon = Icons.Outlined.LocationCity, error = state.fieldErrors["city"])
-        StateDropdown(state.state, vm::setStateName, state.fieldErrors["state"])
-        InfoStrip(Icons.Outlined.Lock, "We never ask for your exact location or your contacts.")
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StateDropdown(value: String, onSelect: (String) -> Unit, error: String?) {
-    var expanded by remember { mutableStateOf(false) }
-    Column {
-        FieldLabel("State", required = true)
-        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = {},
-                readOnly = true,
-                placeholder = { Text("Select your state") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                isError = error != null,
-                supportingText = error?.let { { Text(it) } },
-                shape = MaterialTheme.shapes.small,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = VcColors.Primary,
-                    unfocusedBorderColor = VcColors.LavenderStrong,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                ),
-                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-            )
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.exposedDropdownSize()) {
-                INDIAN_STATES.forEach { s ->
-                    DropdownMenuItem(text = { Text(s) }, onClick = { onSelect(s); expanded = false })
-                }
-            }
-        }
-    }
-}
-
-/** O7 Languages, About Me and interests. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProfileDetailsScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onNext: () -> Unit) {
-    OnboardingScaffold(
-        title = "Complete your profile",
-        subtitle = "Help others find someone who speaks their language.",
-        step = 5,
-        onBack = onBack,
-        error = state.error,
-        onErrorShown = vm::clearError,
-        bottom = { PrimaryButton("Next", { vm.saveDetails(onNext) }, loading = state.loading, enabled = state.languages.isNotEmpty()) },
-    ) {
-        FieldLabel("Languages you speak (pick one or more)", required = true)
+        VcTextField(state.fullName, vm::setFullName, "Your name", placeholder = "Priya Sharma", required = true, leadingIcon = Icons.Outlined.Person, error = state.fieldErrors["name"])
+        FieldLabel("Date of birth", required = true)
+        DobField(state.dateOfBirth, state.fieldErrors["dob"]) { vm.setDateOfBirth(it) }
+        FieldLabel("Languages you speak", required = true)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Language.entries.forEach { l ->
                 SelectChip(l.displayName, l.code in state.languages, { vm.toggleLanguage(l.code) })
             }
         }
-        VcTextField(
-            value = state.bio,
-            onValueChange = vm::setBio,
-            label = "About me (optional)",
-            placeholder = "A few words about yourself…",
-            singleLine = false,
-            minLines = 3,
-            maxLength = Validators.BIO_MAX,
-            error = state.bioError,
-        )
-        Text(
-            "Don't include phone numbers, links, UPI IDs or social media handles.",
-            style = MaterialTheme.typography.bodySmall,
-            color = VcColors.TextSecondary,
-        )
-        FieldLabel("Interests (optional, up to 6)", required = false)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            INTERESTS.forEach { i -> SelectChip(i, i in state.interests, { vm.toggleInterest(i) }) }
-        }
+        VcTextField(state.city, vm::setCity, "City (optional)", placeholder = "Bengaluru", leadingIcon = Icons.Outlined.LocationCity)
+        InfoStrip(Icons.Outlined.Lock, "We never ask for your exact location or your contacts. Your date of birth is never shown.")
     }
 }
 
@@ -209,6 +148,8 @@ fun ProfileDetailsScreen(vm: OnboardingViewModel, state: OnboardingState, onBack
  */
 @Composable
 fun VerificationScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: () -> Unit, onNext: () -> Unit) {
+    val me by com.voiceconnect.app.ui.appContainer().profile.me.collectAsStateWithLifecycle()
+    LaunchedEffect(me?.selfieStatus, me?.idStatus) { me?.let { vm.loadVerification(it.selfieStatus, it.idStatus) } }
     val context = LocalContext.current
     var pendingSelfie by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -219,24 +160,17 @@ fun VerificationScreen(vm: OnboardingViewModel, state: OnboardingState, onBack: 
         if (uri != null) vm.uploadId(uri)
     }
     OnboardingScaffold(
-        title = "Show you're a real person",
-        subtitle = "Verified profiles get a blue tick and more calls.",
-        step = 6,
+        title = "Get verified",
+        subtitle = "Verified profiles get a blue tick and more calls. It takes a minute.",
+        step = null,
         onBack = onBack,
         error = state.error,
         onErrorShown = vm::clearError,
         bottom = {
-            PrimaryButton("Next", onNext, loading = state.loading)
-            if (state.selfieStatus == VerificationStatus.NOT_STARTED) TextLinkButton("Skip for now", onNext)
+            PrimaryButton("Done", onNext, loading = state.loading)
         },
     ) {
         VerificationRow(Icons.Filled.PhoneAndroid, "Mobile number", VerificationStatus.VERIFIED, null, null)
-        VerificationRow(
-            Icons.Filled.Email, "Email",
-            if (state.emailVerified) VerificationStatus.VERIFIED else VerificationStatus.NOT_STARTED,
-            null, null,
-            notStartedText = "Not added",
-        )
         VerificationRow(
             Icons.Filled.Face, "Selfie check", state.selfieStatus, "Take selfie",
             {

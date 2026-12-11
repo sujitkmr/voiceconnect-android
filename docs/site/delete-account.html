@@ -44,7 +44,7 @@
 </main>
 <footer><a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms</a></footer>
 <script>
-const API = "{{API_BASE_URL}}"; // e.g. https://api.voiceconnect.example/v1/
+const API = "/v1/"; // served by the VoiceConnect server itself
 const status = document.getElementById("status");
 let requestId = null;
 document.getElementById("start").addEventListener("submit", async (e) => {

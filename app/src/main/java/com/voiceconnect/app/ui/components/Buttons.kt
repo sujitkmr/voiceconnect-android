@@ -2,7 +2,6 @@ package com.voiceconnect.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,7 +24,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.voiceconnect.app.ui.theme.VcColors
 
@@ -44,10 +42,11 @@ fun PrimaryButton(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 54.dp)
+            .pressable(enabled = active, onClick = onClick)
             .clip(CircleShape)
             .background(VcColors.buttonBrush)
-            .alpha(if (active) 1f else 0.5f)
-            .clickable(enabled = active, role = Role.Button, onClick = onClick),
+            .border(1.dp, VcColors.GoldLight.copy(alpha = 0.55f), CircleShape)
+            .alpha(if (active) 1f else 0.5f),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
@@ -77,10 +76,10 @@ fun OutlineButton(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
+            .pressable(enabled = enabled, onClick = onClick)
             .clip(CircleShape)
             .border(1.5.dp, color.copy(alpha = if (enabled) 1f else 0.4f), CircleShape)
             .background(Color.White)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -105,10 +104,11 @@ fun CallPillButton(
     Row(
         modifier = modifier
             .height(48.dp)
+            .pressable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .clip(CircleShape)
             .background(VcColors.buttonBrush)
+            .border(1.dp, VcColors.GoldLight.copy(alpha = 0.6f), CircleShape)
             .alpha(if (enabled) 1f else 0.45f)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -125,8 +125,8 @@ fun TextLinkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
         color = color,
         style = MaterialTheme.typography.labelLarge,
         modifier = modifier
+            .pressable(haptic = false, onClick = onClick)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
     )
 }

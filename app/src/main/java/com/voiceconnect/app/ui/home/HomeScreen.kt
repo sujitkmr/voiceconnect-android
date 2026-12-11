@@ -129,6 +129,21 @@ fun HomeScreen(
                     }
                 }
             }
+            when (me?.status) {
+                com.voiceconnect.core.model.AccountStatus.SUSPENDED -> item(key = "status", contentType = "banner") {
+                    com.voiceconnect.app.ui.components.InfoStrip(
+                        Icons.Outlined.PersonSearch,
+                        "Your account is suspended after a safety review, so calls are turned off. See Profile for details.",
+                    )
+                }
+                com.voiceconnect.core.model.AccountStatus.UNDER_REVIEW -> item(key = "status", contentType = "banner") {
+                    com.voiceconnect.app.ui.components.InfoStrip(
+                        Icons.Outlined.PersonSearch,
+                        "Your profile is being reviewed. You can browse now; calls open once it's approved.",
+                    )
+                }
+                else -> Unit
+            }
             if (balance < 5) {
                 item(key = "lowBalance", contentType = "banner") { LowBalanceBanner(balance, onBuyChips) }
             }
