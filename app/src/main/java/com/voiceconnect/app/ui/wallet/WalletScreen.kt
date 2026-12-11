@@ -133,7 +133,9 @@ fun WalletScreen(snackbar: SnackbarHostState, onTransactions: () -> Unit, onRefu
     LaunchedEffect(Unit) {
         container.billing.billingEvents.collect { e ->
             when (e) {
-                is BillingEvent.Credited -> snackbar.showSnackbar("Chips added. New balance: ${e.balance}")
+                is BillingEvent.Credited -> snackbar.showSnackbar(
+                    if (com.voiceconnect.app.BuildConfig.DEMO_BACKEND) "Demo purchase, no money charged. New balance: ${e.balance}" else "Chips added. New balance: ${e.balance}",
+                )
                 BillingEvent.Pending -> snackbar.showSnackbar("Payment pending. Chips will be added when it completes.")
                 BillingEvent.Cancelled -> Unit
                 is BillingEvent.Failed -> snackbar.showSnackbar(e.message)
