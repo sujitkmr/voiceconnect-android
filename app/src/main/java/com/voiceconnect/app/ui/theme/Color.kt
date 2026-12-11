@@ -4,16 +4,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 object VcColors {
-    val Primary = Color(0xFF6C2BD9)
-    val PrimaryDark = Color(0xFF4B1FA8)
-    val HeaderStart = Color(0xFF7B3FE4)
-    val HeaderEnd = Color(0xFF5A27C9)
-    val Background = Color(0xFFF7F4FE)
-    val Lavender = Color(0xFFEFE8FD)
-    val LavenderStrong = Color(0xFFE2D6FB)
+    val Primary = Color(0xFF4A1D96)
+    val PrimaryDark = Color(0xFF2E0F66)
+    val HeaderStart = Color(0xFF3A1478)
+    val HeaderEnd = Color(0xFF1E0B45)
+    val Background = Color(0xFFF8F5FB)
+    val Lavender = Color(0xFFF0E9FA)
+    val LavenderStrong = Color(0xFFE3D7F5)
     val Card = Color(0xFFFFFFFF)
-    val CardBorder = Color(0xFFECE6F8)
-    val TextPrimary = Color(0xFF1E1240)
+    val CardBorder = Color(0xFFEDE5F7)
+    val TextPrimary = Color(0xFF1A1030)
     val TextSecondary = Color(0xFF5E5878)
     val AgeBadgeBg = Color(0xFFFCE4EE)
     val AgeBadgeText = Color(0xFFC2185B)
@@ -23,14 +23,18 @@ object VcColors {
     val Danger = Color(0xFFEF4444)
     val Success = Color(0xFF16A34A)
     val Warning = Color(0xFFF59E0B)
-    val Coin = Color(0xFFF5B301)
-    val CallTop = Color(0xFF3A1C8C)
-    val CallBottom = Color(0xFF121A4A)
+    val Gold = Color(0xFFC9A24B)
+    val GoldLight = Color(0xFFE8CF8F)
+    val GoldDeep = Color(0xFF9C7A2E)
+    val Coin = Gold
+    val CallTop = Color(0xFF2A0E5C)
+    val CallBottom = Color(0xFF0D0A24)
 
     val headerBrush = Brush.linearGradient(listOf(HeaderStart, HeaderEnd))
-    val buttonBrush = Brush.horizontalGradient(listOf(HeaderStart, PrimaryDark))
+    val buttonBrush = Brush.horizontalGradient(listOf(Color(0xFF5B2AA6), PrimaryDark))
     val callBrush = Brush.verticalGradient(listOf(CallTop, CallBottom))
-    val softBrush = Brush.verticalGradient(listOf(Color(0xFFF3EEFF), Background))
+    val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep))
+    val softBrush = Brush.verticalGradient(listOf(Color(0xFFF3ECFF), Background))
 
     /** Placeholder avatar gradients, picked by a stable hash of the user ID. */
     val avatarGradients = listOf(

@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // Google Play requires new apps and updates to target API 36 (Android 16) from 31 Aug 2026.
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 

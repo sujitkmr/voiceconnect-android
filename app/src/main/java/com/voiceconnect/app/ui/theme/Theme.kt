@@ -1,12 +1,18 @@
 package com.voiceconnect.app.ui.theme
 
+import com.voiceconnect.app.R
+
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -16,7 +22,9 @@ private val LightColors = lightColorScheme(
     onPrimary = androidx.compose.ui.graphics.Color.White,
     primaryContainer = VcColors.Lavender,
     onPrimaryContainer = VcColors.PrimaryDark,
-    secondary = VcColors.PrimaryDark,
+    secondary = VcColors.Gold,
+    onSecondary = VcColors.PrimaryDark,
+    tertiary = VcColors.GoldDeep,
     background = VcColors.Background,
     onBackground = VcColors.TextPrimary,
     surface = VcColors.Card,
@@ -28,17 +36,31 @@ private val LightColors = lightColorScheme(
     error = VcColors.Danger,
 )
 
+@OptIn(ExperimentalTextApi::class)
+private fun playfair(w: Int) = Font(R.font.playfair_display, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+
+@OptIn(ExperimentalTextApi::class)
+private fun manrope(w: Int) = Font(R.font.manrope, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+
+/** Elegant serif for titles. */
+val Playfair = FontFamily(playfair(500), playfair(600), playfair(700))
+
+/** Clean, modern sans for everything people read and tap. */
+val Manrope = FontFamily(manrope(400), manrope(500), manrope(600), manrope(700), manrope(800))
+
 private val VcTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp),
-    titleLarge = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
-    titleSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
-    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp),
+    displaySmall = TextStyle(fontFamily = Playfair, fontSize = 34.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontFamily = Playfair, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp),
+    headlineSmall = TextStyle(fontFamily = Playfair, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 31.sp),
+    titleLarge = TextStyle(fontFamily = Playfair, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = Manrope, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 23.sp),
+    titleSmall = TextStyle(fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = Manrope, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp, letterSpacing = 0.3.sp),
+    labelMedium = TextStyle(fontFamily = Manrope, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = Manrope, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, lineHeight = 14.sp, letterSpacing = 0.4.sp),
 )
 
 private val VcShapes = Shapes(
