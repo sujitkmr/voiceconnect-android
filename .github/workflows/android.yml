@@ -21,6 +21,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Core unit tests
         run: ./gradlew :core:test
+      - name: Server tests
+        run: ./gradlew -p server test
       - name: Build demo debug APK
         run: ./gradlew :app:assembleDemoDebug
       - name: Lint

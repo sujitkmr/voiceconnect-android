@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceConnect admin</title>
+<meta name="robots" content="noindex">
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#f6f3ff;color:#1f1640}
+ header{background:#5b3fd1;color:#fff;padding:14px 16px;font-weight:600}
+ main{padding:12px;max-width:900px;margin:auto}
+ .tabs button,.act button,#login button{border:0;border-radius:18px;padding:8px 14px;margin:3px;background:#e8e1ff;color:#3b2a8f;font-weight:600}
+ .tabs button.on{background:#5b3fd1;color:#fff}
+ .card{background:#fff;border-radius:14px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0001}
+ .stats{display:flex;flex-wrap:wrap;gap:8px}.stats div{background:#fff;border-radius:12px;padding:10px;min-width:120px}
+ .stats b{display:block;font-size:22px}
+ img{max-width:140px;border-radius:10px;margin:4px;vertical-align:top}
+ .muted{color:#6b6390;font-size:13px}.bad{color:#b4234a}
+ input{padding:9px;border:1px solid #cfc6f5;border-radius:10px;width:220px}
+</style></head>
+<body><header>VoiceConnect admin</header><main>
+<div id="login" class="card"><p>Enter the admin token set on the server (ADMIN_TOKEN).</p>
+<input id="tok" type="password" placeholder="Admin token"><button onclick="saveTok()">Sign in</button></div>
+<div id="app" hidden>
+ <div class="stats" id="stats"></div>
+ <div class="tabs">
+  <button data-f="review" class="on">To review</button><button data-f="reported">Reported</button>
+  <button data-f="reports">Reports</button><button data-f="suspended">Suspended / hidden</button><button data-f="all">All users</button>
+ </div>
+ <input id="q" placeholder="Search name or mobile" onkeyup="if(event.key==='Enter')load()">
+ <div id="list"></div>
+</div>
+<script>
+let tok = sessionStorage.getItem("vcAdmin") || "";
+let filter = "review";
+function saveTok(){ tok = document.getElementById("tok").value.trim(); sessionStorage.setItem("vcAdmin", tok); start(); }
+function esc(s){ const d=document.createElement("div"); d.textContent = s==null ? "" : String(s); return d.innerHTML; }
+async function api(path, opts){
+  opts = opts || {}; opts.headers = Object.assign({"X-Admin-Token": tok, "Content-Type": "application/json"}, opts.headers || {});
+  const r = await fetch("/v1/admin/" + path, opts);
+  if (r.status === 401){ sessionStorage.removeItem("vcAdmin"); document.getElementById("login").hidden=false; document.getElementById("app").hidden=true; throw new Error("auth"); }
+  if (!r.ok) throw new Error((await r.json()).message);
+  return r.status === 204 ? null : r.json();
+}
+async function img(id){
+  const r = await fetch("/v1/media/" + id, {headers: {"X-Admin-Token": tok}});
+  return r.ok ? URL.createObjectURL(await r.blob()) : "";
+}
+async function start(){
+  if (!tok) return;
+  try { await stats(); } catch(e){ return; }
+  document.getElementById("login").hidden = true; document.getElementById("app").hidden = false; load();
+}
+async function stats(){
+  const s = await api("stats");
+  const items = [["Users", s.users], ["Active", s.active], ["Online now", s.onlineNow], ["Open reports", s.openReports], ["Verifications waiting", s.pendingSelfies], ["Calls today", s.callsToday], ["Chips sold today", s.chipsSoldToday]];
+  document.getElementById("stats").innerHTML = items.map(function(i){ return "<div><b>" + esc(i[1]) + "</b>" + esc(i[0]) + "</div>"; }).join("");
+}
+async function act(id, action, value){
+  let note = null;
+  if (action === "delete" && !confirm("Delete this user and all their data?")) return;
+  if (action === "grant_chips"){ value = parseInt(prompt("Chips to add (negative to remove)", "10")); if (isNaN(value)) return; note = prompt("Reason shown to the user", "Support credit"); }
+  if (action === "rate"){ value = parseInt(prompt("Chips per minute", "2")); if (isNaN(value)) return; }
+  try { await api("users/" + id + "/action", {method: "POST", body: JSON.stringify({action: action, value: value, note: note})}); load(); stats(); } catch(e){ alert(e.message); }
+}
+async function resolve(id){ await api("reports/" + id + "/resolve", {method: "POST"}); load(); stats(); }
+document.querySelectorAll(".tabs button").forEach(function(b){ b.onclick = function(){ document.querySelectorAll(".tabs button").forEach(function(x){ x.classList.remove("on"); }); b.classList.add("on"); filter = b.dataset.f; load(); }; });
+async function load(){
+  const list = document.getElementById("list");
+  list.innerHTML = "<p class='muted'>Loading…</p>";
+  if (filter === "reports"){
+    const rs = await api("reports?status=OPEN");
+    list.innerHTML = rs.length ? "" : "<p class='muted'>No open reports.</p>";
+    rs.forEach(function(r){
+      const d = document.createElement("div"); d.className = "card";
+      d.innerHTML = "<b>" + esc(r.reportedName) + "</b> reported for <b>" + esc(r.reason) + "</b> by " + esc(r.reporterName) +
+        "<div class='muted'>" + new Date(r.createdAtEpochMs).toLocaleString() + "</div><p>" + esc(r.note) + "</p>" +
+        "<div class='act'><button onclick=\"resolve('" + r.id + "')\">Mark reviewed</button><button onclick=\"act('" + r.reportedId + "','suspend')\">Suspend user</button><button onclick=\"act('" + r.reportedId + "','unhide')\">Unhide user</button></div>";
+      list.appendChild(d);
+    });
+    return;
+  }
+  const q = encodeURIComponent(document.getElementById("q").value);
+  const us = await api("users?filter=" + filter + "&q=" + q);
+  list.innerHTML = us.length ? "" : "<p class='muted'>Nothing here.</p>";
+  for (const u of us){
+    const d = document.createElement("div"); d.className = "card";
+    d.innerHTML = "<b>" + esc(u.name || "(no name yet)") + "</b> <span class='muted'>" + esc(u.mobileMasked) + " · " + esc(u.city) + " · born " + esc(u.dob) + "</span>" +
+      "<div class='muted'>Status " + esc(u.status) + (u.hidden ? " · <span class='bad'>hidden</span>" : "") + " · selfie " + esc(u.selfieStatus) + " · ID " + esc(u.idStatus) +
+      " · " + u.rate + " chips/min · balance " + u.balance + (u.openReports ? " · <span class='bad'>" + u.openReports + " open reports</span>" : "") + "</div>" +
+      "<p>" + esc(u.bio) + "</p><div class='imgs'></div>" +
+      "<div class='act'>" +
+      (u.status !== "ACTIVE" ? "<button onclick=\"act('" + u.id + "','approve')\">Approve</button>" : "") +
+      (u.selfieStatus === "PENDING" ? "<button onclick=\"act('" + u.id + "','verify_selfie')\">Selfie OK</button><button onclick=\"act('" + u.id + "','reject_selfie')\">Reject selfie</button>" : "") +
+      (u.idStatus === "PENDING" ? "<button onclick=\"act('" + u.id + "','verify_id')\">ID OK</button><button onclick=\"act('" + u.id + "','reject_id')\">Reject ID</button>" : "") +
+      (u.status === "SUSPENDED" ? "<button onclick=\"act('" + u.id + "','unsuspend')\">Unsuspend</button>" : "<button onclick=\"act('" + u.id + "','suspend')\">Suspend</button>") +
+      (u.hidden ? "<button onclick=\"act('" + u.id + "','unhide')\">Unhide</button>" : "") +
+      "<button onclick=\"act('" + u.id + "','rate')\">Set rate</button><button onclick=\"act('" + u.id + "','grant_chips')\">Adjust chips</button>" +
+      "<button onclick=\"act('" + u.id + "','delete')\">Delete</button></div>";
+    list.appendChild(d);
+    const box = d.querySelector(".imgs");
+    if (u.avatarUrl){ const i = document.createElement("img"); i.src = u.avatarUrl; i.title = "Profile photo"; box.appendChild(i); }
+    for (const pair of [[u.selfieId, "Selfie"], [u.idDocId, "ID"]]){ if (pair[0]){ const i = document.createElement("img"); i.title = pair[1]; i.src = await img(pair[0]); box.appendChild(i); } }
+  }
+}
+start();
+</script></main></body></html>
