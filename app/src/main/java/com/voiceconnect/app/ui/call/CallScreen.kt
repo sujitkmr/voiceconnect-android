@@ -79,8 +79,10 @@ import com.voiceconnect.core.model.Language
 
 /** C2 Call screen: Calling, Ringing, In call and On hold states from the reference, plus cost and safety. */
 @Composable
-fun CallScreen(peerId: String, onFinished: (CallReceipt?, String) -> Unit, onClose: () -> Unit) {
-    val vm = vcViewModel(key = "call-$peerId") { CallViewModel(peerId, it.calls, it.discovery, it.safety, it.callEngine) }
+fun CallScreen(peerId: String, incomingCallId: String?, onFinished: (CallReceipt?, String) -> Unit, onClose: () -> Unit) {
+    val vm = vcViewModel(key = "call-$peerId-${incomingCallId.orEmpty()}") {
+        CallViewModel(peerId, incomingCallId, it.calls, it.discovery, it.safety, it.callEngine)
+    }
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -106,7 +108,12 @@ fun CallScreen(peerId: String, onFinished: (CallReceipt?, String) -> Unit, onClo
             CallPhase.ENDED, CallPhase.FAILED -> CallService.stop(context)
             else -> Unit
         }
-        if (s.phase == CallPhase.ENDED) onFinished(s.receipt, s.peer?.displayName ?: "")
+        if (s.phase == CallPhase.ENDED) {
+            // A call nobody answered has nothing to summarise; go straight back.
+            val r = s.receipt?.takeIf { it.connectedSeconds > 0 }
+            if (r == null && s.message != null) snackbar.showSnackbar(s.message!!)
+            onFinished(r, s.peer?.displayName ?: "")
+        }
     }
     LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it); vm.messageShown() } }
     BackHandler(enabled = s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.ON_HOLD)) {
@@ -132,6 +139,15 @@ fun CallScreen(peerId: String, onFinished: (CallReceipt?, String) -> Unit, onClo
                     PeerInfo(s)
                     Spacer(Modifier.height(20.dp))
                     StatusLine(s)
+                    if (s.noAudio) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Test mode: voice isn't switched on for this server yet, so this call has no sound.",
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     Controls(s, vm::toggleMute, vm::toggleSpeaker, vm::toggleHold, onReport = { reporting = true }, onBlock = vm::block)
                     Spacer(Modifier.height(28.dp))

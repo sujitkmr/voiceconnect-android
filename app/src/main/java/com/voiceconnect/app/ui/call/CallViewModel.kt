@@ -36,17 +36,23 @@ data class CallUiState(
     val lowBalanceWarning: Boolean = false,
     val endedForBalance: Boolean = false,
     val receipt: CallReceipt? = null,
+    /** True when the server has no voice provider yet: the call connects but carries no sound. */
+    val noAudio: Boolean = false,
+    val incoming: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 )
 
 /**
- * Runs one outgoing call: asks the server for a call ticket (which checks balance, blocks and
- * availability), joins the voice channel, meters connected time, warns a minute before chips run
- * out, ends the call automatically when they do, and settles the charge with the server.
+ * Runs one call. Outgoing: asks the server for a ticket (which checks balance, blocks and availability),
+ * joins the voice channel and waits for the other person to answer. Incoming ([incomingCallId] set):
+ * accepts on the server and joins. Both sides send a heartbeat that also tells them when the other side
+ * answered or hung up. The server times and charges the call; the app shows the running cost, warns a
+ * minute before chips run out, and ends the call when they do.
  */
 class CallViewModel(
     private val peerId: String,
+    private val incomingCallId: String?,
     private val calls: CallRepository,
     private val discovery: DiscoveryRepository,
     private val safety: SafetyRepository,
@@ -57,6 +63,7 @@ class CallViewModel(
     private var ticket: CallTicket? = null
     private var meter: CallMeter? = null
     private var ticker: Job? = null
+    private var poller: Job? = null
     private var started = false
 
     /** Called once microphone permission is granted. */
@@ -65,13 +72,21 @@ class CallViewModel(
         started = true
         viewModelScope.launch {
             try {
-                val peer = discovery.profile(peerId)
-                _state.update { it.copy(peer = peer, phase = CallPhase.CALLING) }
-                val t = calls.startCall(peerId)
+                val peer = runCatching { discovery.profile(peerId) }.getOrNull()
+                _state.update { it.copy(peer = peer, phase = CallPhase.CALLING, incoming = incomingCallId != null) }
+                val t = if (incomingCallId != null) calls.accept(incomingCallId) else calls.startCall(peerId)
                 ticket = t
                 meter = CallMeter(t.ratePerMinuteChips, t.graceSeconds)
-                _state.update { it.copy(ratePerMinute = t.ratePerMinuteChips, startingBalance = t.balanceChips) }
-                engine.join(t.callId, t.rtcToken)
+                _state.update {
+                    it.copy(
+                        ratePerMinute = if (incomingCallId != null) 0 else t.ratePerMinuteChips,
+                        startingBalance = t.balanceChips,
+                        noAudio = t.rtcAppId.isBlank() && t.rtcToken != "demo",
+                    )
+                }
+                engine.join(t)
+                if (incomingCallId != null) markConnected()
+                startPolling(t.callId)
                 engine.state.collect { onMedia(it) }
             } catch (e: AppException) {
                 _state.update { it.copy(phase = CallPhase.FAILED, error = e.userMessage) }
@@ -79,14 +94,44 @@ class CallViewModel(
         }
     }
 
+    /** Heartbeat: every 2 s while ringing, every 10 s once connected. */
+    private fun startPolling(callId: String) {
+        poller?.cancel()
+        poller = viewModelScope.launch {
+            while (isActive) {
+                val ringing = _state.value.phase in setOf(CallPhase.CALLING, CallPhase.RINGING)
+                delay(if (ringing) 2_000 else 10_000)
+                val st = try { calls.heartbeat(callId) } catch (e: AppException) { continue }
+                when (st.status) {
+                    "RINGING" -> if (_state.value.phase == CallPhase.CALLING) _state.update { it.copy(phase = CallPhase.RINGING) }
+                    "CONNECTED" -> markConnected()
+                    "ENDED" -> {
+                        val why = when (st.endReason) {
+                            "DECLINED" -> "${_state.value.peer?.displayName ?: "They"} can't talk right now."
+                            "MISSED" -> "No answer. Try again later."
+                            "ENDED_LOW_BALANCE" -> "The call ended because your chips ran out."
+                            else -> null
+                        }
+                        if (why != null) _state.update { it.copy(message = why) }
+                        hangUp()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun markConnected() {
+        if (_state.value.phase in setOf(CallPhase.PREPARING, CallPhase.CALLING, CallPhase.RINGING)) {
+            _state.update { it.copy(phase = CallPhase.CONNECTED) }
+            startTicker()
+        }
+    }
+
     private fun onMedia(m: MediaState) {
         when (m) {
-            MediaState.CONNECTING -> _state.update { it.copy(phase = CallPhase.CALLING) }
-            MediaState.RINGING -> _state.update { it.copy(phase = CallPhase.RINGING) }
-            MediaState.CONNECTED, MediaState.RECONNECTING -> if (_state.value.phase !in setOf(CallPhase.CONNECTED, CallPhase.ON_HOLD)) {
-                _state.update { it.copy(phase = CallPhase.CONNECTED) }
-                startTicker()
-            }
+            MediaState.CONNECTING -> Unit
+            MediaState.RINGING -> if (_state.value.phase == CallPhase.CALLING && !_state.value.incoming) _state.update { it.copy(phase = CallPhase.RINGING) }
+            MediaState.CONNECTED, MediaState.RECONNECTING -> markConnected()
             MediaState.FAILED -> if (_state.value.phase !in setOf(CallPhase.ENDING, CallPhase.ENDED)) {
                 _state.update { it.copy(error = "The call couldn't connect. You have not been charged for unconnected time.") }
                 hangUp()
@@ -109,11 +154,11 @@ class CallViewModel(
                     it.copy(
                         connectedSeconds = seconds,
                         holdSeconds = hold,
-                        chipsSoFar = m.chargeFor(seconds),
-                        lowBalanceWarning = m.shouldWarnLowBalance(seconds, it.startingBalance),
+                        chipsSoFar = if (it.incoming) 0 else m.chargeFor(seconds),
+                        lowBalanceWarning = !it.incoming && m.shouldWarnLowBalance(seconds, it.startingBalance),
                     )
                 }
-                if (m.mustEnd(seconds, s.startingBalance)) {
+                if (!s.incoming && m.mustEnd(seconds, s.startingBalance)) {
                     _state.update { it.copy(endedForBalance = true) }
                     hangUp()
                 }
@@ -145,6 +190,7 @@ class CallViewModel(
         val s = _state.value
         if (s.phase == CallPhase.ENDING || s.phase == CallPhase.ENDED) return
         ticker?.cancel()
+        poller?.cancel()
         engine.leave()
         val t = ticket
         if (t == null) {

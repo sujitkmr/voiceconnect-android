@@ -46,18 +46,20 @@ import com.voiceconnect.app.ui.history.CallHistoryScreen
 import com.voiceconnect.app.ui.home.HomeScreen
 import com.voiceconnect.app.ui.home.PeerScreen
 import com.voiceconnect.app.ui.notifications.NotificationsScreen
-import com.voiceconnect.app.ui.onboarding.AgeGateScreen
-import com.voiceconnect.app.ui.onboarding.AllSetScreen
-import com.voiceconnect.app.ui.onboarding.EmailScreen
+import com.voiceconnect.app.data.IncomingCall
+import com.voiceconnect.app.ui.call.IncomingCallScreen
+import com.voiceconnect.app.ui.onboarding.AboutYouScreen
 import com.voiceconnect.app.ui.onboarding.LegalDoc
 import com.voiceconnect.app.ui.onboarding.MobileScreen
 import com.voiceconnect.app.ui.onboarding.OnboardingViewModel
 import com.voiceconnect.app.ui.onboarding.OtpScreen
-import com.voiceconnect.app.ui.onboarding.PersonalDetailsScreen
-import com.voiceconnect.app.ui.onboarding.PrivacyConsentScreen
-import com.voiceconnect.app.ui.onboarding.ProfileDetailsScreen
 import com.voiceconnect.app.ui.onboarding.VerificationScreen
 import com.voiceconnect.app.ui.onboarding.WelcomeScreen
+import com.voiceconnect.app.ui.profile.HelpScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.voiceconnect.app.ui.profile.DeleteAccountScreen
 import com.voiceconnect.app.ui.profile.EditProfileScreen
 import com.voiceconnect.app.ui.profile.LegalScreen
@@ -101,9 +103,31 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
         }
     }
 
+    // While the app is open, check every 3 seconds whether someone is calling.
+    val session by container.session.session.collectAsStateWithLifecycle(initialValue = null)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val canReceive = session?.isSignedIn == true && session?.onboardingComplete == true
+    LaunchedEffect(canReceive) {
+        if (!canReceive) return@LaunchedEffect
+        val shown = mutableSetOf<String>()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val busy = nav.currentDestination?.let { d -> d.hasRoute(CallRoute::class) || d.hasRoute(IncomingCallRoute::class) } == true
+                if (!busy) {
+                    val call = runCatching { container.calls.incoming() }.getOrNull()?.firstOrNull { it.callId !in shown }
+                    if (call != null) {
+                        shown += call.callId
+                        nav.navigate(IncomingCallRoute(call.callId, call.callerId, call.callerName, call.callerAvatarUrl, call.callerCity))
+                    }
+                }
+                delay(3_000)
+            }
+        }
+    }
+
     val start: Any = when {
         signedIn && onboarded -> HomeRoute
-        signedIn -> AgeGateRoute(loginFlow = true)
+        signedIn -> AboutYouRoute
         else -> WelcomeRoute
     }
 
@@ -141,7 +165,7 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
                 exitTransition = { fadeOut(tween(150)) },
             ) {
                 onboardingGraph(nav, onboarding)
-                mainGraph(nav, snackbar, toWelcome)
+                mainGraph(nav, snackbar, toWelcome, onboarding)
             }
         }
     }
@@ -171,64 +195,30 @@ private fun NavHostController.goWelcomeClearingBackStack() {
 
 private fun androidx.navigation.NavGraphBuilder.onboardingGraph(nav: NavHostController, vm: OnboardingViewModel) {
     composable<WelcomeRoute> {
-        WelcomeScreen(
-            onRegister = { nav.navigate(AgeGateRoute(loginFlow = false)) },
-            onLogin = { nav.navigate(MobileRoute(loginFlow = true)) },
-        )
-    }
-    composable<AgeGateRoute> { e ->
-        val r = e.toRoute<AgeGateRoute>()
-        val s by vm.state.collectAsStateWithLifecycle()
-        AgeGateScreen(vm, s, onBack = { if (!nav.popBackStack()) nav.goWelcomeClearingBackStack() }) {
-            if (r.loginFlow) nav.navigate(EmailRoute) else nav.navigate(MobileRoute(loginFlow = false))
-        }
+        WelcomeScreen(onContinue = { nav.navigate(MobileRoute()) })
     }
     composable<MobileRoute> {
         val s by vm.state.collectAsStateWithLifecycle()
-        MobileScreen(vm, s, onBack = { nav.popBackStack() }) { nav.navigate(OtpRoute) }
+        MobileScreen(vm, s, onBack = { if (!nav.popBackStack()) nav.goWelcomeClearingBackStack() }, onOpenLegal = { nav.navigate(LegalRoute(it.name)) }) {
+            nav.navigate(OtpRoute)
+        }
     }
     composable<OtpRoute> {
         val s by vm.state.collectAsStateWithLifecycle()
         OtpScreen(vm, s, onBack = { nav.popBackStack() }) { _, onboarded ->
-            when {
-                onboarded -> nav.goHomeClearingBackStack()
-                // A returning sign-in that never finished onboarding, or a new user who skipped the age gate via Log in.
-                s.dateOfBirth == null -> nav.navigate(AgeGateRoute(loginFlow = true)) { popUpTo(WelcomeRoute) }
-                else -> nav.navigate(EmailRoute) { popUpTo(WelcomeRoute) }
-            }
+            if (onboarded) nav.goHomeClearingBackStack()
+            else nav.navigate(AboutYouRoute) { popUpTo(nav.graph.id) { inclusive = true } }
         }
     }
-    composable<EmailRoute> {
+    composable<AboutYouRoute> {
         val s by vm.state.collectAsStateWithLifecycle()
-        EmailScreen(vm, s, onBack = { nav.popBackStack() }) { nav.navigate(PersonalRoute) }
-    }
-    composable<PersonalRoute> {
-        val s by vm.state.collectAsStateWithLifecycle()
-        PersonalDetailsScreen(vm, s, onBack = { nav.popBackStack() }) { nav.navigate(DetailsRoute) }
-    }
-    composable<DetailsRoute> {
-        val s by vm.state.collectAsStateWithLifecycle()
-        ProfileDetailsScreen(vm, s, onBack = { nav.popBackStack() }) { nav.navigate(VerificationRoute) }
-    }
-    composable<VerificationRoute> {
-        val s by vm.state.collectAsStateWithLifecycle()
-        VerificationScreen(vm, s, onBack = { nav.popBackStack() }) { nav.navigate(PrivacyConsentRoute) }
-    }
-    composable<PrivacyConsentRoute> {
-        val s by vm.state.collectAsStateWithLifecycle()
-        PrivacyConsentScreen(vm, s, onBack = { nav.popBackStack() }, onOpenLegal = { nav.navigate(LegalRoute(it.name)) }) {
-            nav.navigate(AllSetRoute) { popUpTo(graphIdOf(nav)) { inclusive = true } }
-        }
-    }
-    composable<AllSetRoute> {
-        val s by vm.state.collectAsStateWithLifecycle()
-        AllSetScreen(s) { nav.goHomeClearingBackStack() }
+        AboutYouScreen(vm, s) { nav.goHomeClearingBackStack() }
     }
 }
 
 private fun graphIdOf(nav: NavHostController) = nav.graph.id
 
-private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController, snackbar: SnackbarHostState, toWelcome: () -> Unit) {
+private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController, snackbar: SnackbarHostState, toWelcome: () -> Unit, onboarding: OnboardingViewModel) {
     composable<HomeRoute> {
         HomeScreen(
             snackbar = snackbar,
@@ -250,10 +240,19 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
         val r = e.toRoute<PeerRoute>()
         PeerScreen(r.peerId, snackbar, onBack = { nav.popBackStack() }, onCall = { nav.navigate(CallRoute(r.peerId)) { popUpTo<PeerRoute> { inclusive = true } } }, onBuyChips = { nav.switchTab(WalletRoute) })
     }
+    composable<IncomingCallRoute> { e ->
+        val r = e.toRoute<IncomingCallRoute>()
+        IncomingCallScreen(
+            IncomingCall(r.callId, r.callerId, r.callerName, r.callerAvatarUrl, r.callerCity),
+            onAccept = { nav.navigate(CallRoute(r.callerId, r.callId)) { popUpTo<IncomingCallRoute> { inclusive = true } } },
+            onGone = { nav.popBackStack() },
+        )
+    }
     composable<CallRoute> { e ->
         val r = e.toRoute<CallRoute>()
         CallScreen(
             peerId = r.peerId,
+            incomingCallId = r.incomingCallId,
             onFinished = { receipt, name ->
                 if (receipt != null) {
                     nav.navigate(CallSummaryRoute(r.peerId, name, receipt.connectedSeconds, receipt.chipsCharged, receipt.balanceChips)) {
@@ -277,6 +276,8 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
         MyProfileScreen(
             onBack = { nav.popBackStack() },
             onEdit = { nav.navigate(EditProfileRoute) },
+            onVerify = { nav.navigate(VerifyRoute) },
+            onHelp = { nav.navigate(HelpRoute) },
             onPrivacy = { nav.navigate(PrivacySettingsRoute) },
             onLegal = { nav.navigate(LegalRoute(it.name)) },
             onDelete = { nav.navigate(DeleteAccountRoute) },
@@ -284,6 +285,11 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
         )
     }
     composable<EditProfileRoute> { EditProfileScreen(snackbar, onBack = { nav.popBackStack() }) }
+    composable<VerifyRoute> {
+        val s by onboarding.state.collectAsStateWithLifecycle()
+        VerificationScreen(onboarding, s, onBack = { nav.popBackStack() }, onNext = { nav.popBackStack() })
+    }
+    composable<HelpRoute> { HelpScreen(onBack = { nav.popBackStack() }, onLegal = { nav.navigate(LegalRoute(it.name)) }) }
     composable<PrivacySettingsRoute> { PrivacySettingsScreen(snackbar, onBack = { nav.popBackStack() }) }
     composable<DeleteAccountRoute> { DeleteAccountScreen(snackbar, onBack = { nav.popBackStack() }, onDeleted = toWelcome) }
     composable<LegalRoute> { e ->

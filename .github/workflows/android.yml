@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,27 +25,36 @@ jobs:
         run: ./gradlew -p server test
       - name: Build demo debug APK
         run: ./gradlew :app:assembleDemoDebug
+      - name: Build live (prod) debug APK
+        # API_BASE_URL is a repository variable: Settings > Secrets and variables > Actions > Variables.
+        run: ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
-        run: ./gradlew :app:bundleProdRelease
+        run: ./gradlew :app:bundleProdRelease -PapiBaseUrl="${{ vars.API_BASE_URL }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: voiceconnect-demo-debug
-          path: app/build/outputs/apk/demo/debug/*.apk
+          name: voiceconnect-apks
+          path: |
+            app/build/outputs/apk/demo/debug/*.apk
+            app/build/outputs/apk/prod/debug/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports
           path: |
             core/build/reports/tests
+            server/build/reports/tests
             app/build/reports/lint-results-demoDebug.html
-      - name: Publish demo APK as a release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish APKs as a pre-release
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/demo/debug/*.apk VoiceConnect-demo.apk
-          gh release create "demo-${{ github.run_number }}" VoiceConnect-demo.apk \
-            --title "Demo APK build ${{ github.run_number }}" \
-            --notes "Debug demo build. Demo login OTP: 123456" --prerelease
+          cp app/build/outputs/apk/prod/debug/*.apk VoiceConnect-live.apk
+          if [ "${{ github.event_name }}" = "push" ]; then TAG="build-${{ github.run_number }}"; else TAG="pr${{ github.event.pull_request.number }}-build-${{ github.run_number }}"; fi
+          gh release create "$TAG" VoiceConnect-demo.apk VoiceConnect-live.apk \
+            --target "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --title "VoiceConnect 1.1.0 ($TAG)" \
+            --notes "Demo APK: sample data, login code 123456. Live APK: talks to the server at '${{ vars.API_BASE_URL }}'." --prerelease

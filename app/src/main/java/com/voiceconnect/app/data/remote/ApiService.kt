@@ -3,7 +3,9 @@ package com.voiceconnect.app.data.remote
 import com.voiceconnect.app.data.AlternativeBillingOrder
 import com.voiceconnect.app.data.AuthSession
 import com.voiceconnect.app.data.CallReceipt
+import com.voiceconnect.app.data.CallStatus
 import com.voiceconnect.app.data.CallTicket
+import com.voiceconnect.app.data.IncomingCall
 import com.voiceconnect.app.data.DeletionReceipt
 import com.voiceconnect.app.data.OtpTicket
 import com.voiceconnect.app.data.ReportSummary
@@ -44,6 +46,7 @@ interface ApiService {
     @POST("me/onboarding/complete") suspend fun completeOnboarding(@Body body: ConsentRequest): MyProfile
     @POST("me/deletion") suspend fun requestDeletion(): DeletionReceipt
     @DELETE("me/deletion") suspend fun cancelDeletion()
+    @PUT("me/push-token") suspend fun pushToken(@Body body: PushTokenRequest)
 
     @GET("profiles") suspend fun profiles(
         @Query("q") search: String?,
@@ -65,6 +68,10 @@ interface ApiService {
 
     @POST("calls") suspend fun startCall(@Body body: StartCallRequest): CallTicket
     @POST("calls/{id}/end") suspend fun endCall(@Path("id") id: String, @Body body: EndCallRequest): CallReceipt
+    @GET("calls/incoming") suspend fun incomingCalls(): List<IncomingCall>
+    @POST("calls/{id}/accept") suspend fun acceptCall(@Path("id") id: String): CallTicket
+    @POST("calls/{id}/decline") suspend fun declineCall(@Path("id") id: String)
+    @POST("calls/{id}/heartbeat") suspend fun heartbeat(@Path("id") id: String): CallStatus
     @GET("calls") suspend fun calls(@Query("cursor") cursor: String?, @Query("limit") limit: Int): PageDto<CallRecord>
 
     @POST("reports") suspend fun report(@Body body: ReportRequest)
@@ -95,3 +102,5 @@ interface ApiService {
 @Serializable data class EndCallRequest(val connectedSeconds: Int)
 @Serializable data class ReportRequest(val userId: String, val reason: String, val note: String, val callId: String?, val alsoBlock: Boolean)
 @Serializable data class CountDto(val count: Int)
+@Serializable data class PushTokenRequest(val token: String)
+@Serializable data class ErrorBody(val message: String? = null)

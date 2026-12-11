@@ -59,6 +59,14 @@ import com.voiceconnect.app.ui.onboarding.LegalDoc
 import com.voiceconnect.app.ui.onboarding.PrivacySettingsBlock
 import com.voiceconnect.app.ui.theme.VcColors
 import com.voiceconnect.core.domain.Validators
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import com.voiceconnect.app.ui.components.TextLinkButton
 import com.voiceconnect.core.model.AccountStatus
 import com.voiceconnect.core.model.INTERESTS
 import com.voiceconnect.core.model.Language
@@ -74,6 +82,8 @@ import java.util.Date
 fun MyProfileScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onVerify: () -> Unit,
+    onHelp: () -> Unit,
     onPrivacy: () -> Unit,
     onLegal: (LegalDoc) -> Unit,
     onDelete: () -> Unit,
@@ -83,6 +93,12 @@ fun MyProfileScreen(
     val me by container.profile.me.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmLogout by remember { mutableStateOf(false) }
+    var photoMessage by remember { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: android.net.Uri? ->
+        if (uri != null) scope.launch {
+            photoMessage = try { container.profile.updateAvatar(uri); "Photo updated" } catch (e: AppException) { e.userMessage }
+        }
+    }
     Column(Modifier.fillMaxSize().background(VcColors.Background)) {
         GradientTopBar("Profile", onBack)
         Column(
@@ -92,7 +108,14 @@ fun MyProfileScreen(
         ) {
             val p = me
             if (p != null) {
-                Avatar(p.avatarUrl, p.displayName.ifBlank { "Me" }, p.id, 96.dp)
+                Avatar(
+                    p.avatarUrl, p.displayName.ifBlank { "Me" }, p.id, 96.dp,
+                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Change photo") {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                )
+                TextLinkButton("Change photo", { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                photoMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary) }
                 Text(p.fullName, style = MaterialTheme.typography.titleLarge, color = VcColors.TextPrimary)
                 Text(
                     when (p.status) {
@@ -108,7 +131,21 @@ fun MyProfileScreen(
                 Spacer(Modifier.height(6.dp))
             }
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (p?.status == AccountStatus.SUSPENDED) {
+                    InfoStrip(Icons.Outlined.Lock, "Your account is suspended after a safety review, so you can't make or receive calls. Write to ${BuildConfig.SUPPORT_EMAIL} if you think this is a mistake.")
+                }
                 SettingRow(Icons.Outlined.Edit, "Edit profile", subtitle = "Languages, about me, interests", onClick = onEdit)
+                SettingRow(
+                    Icons.Outlined.VerifiedUser, "Get verified",
+                    subtitle = when (p?.selfieStatus) {
+                        VerificationStatus.VERIFIED -> "You're verified"
+                        VerificationStatus.PENDING -> "Selfie submitted, under review"
+                        VerificationStatus.REJECTED -> "Not accepted. Tap to try again"
+                        else -> "Take a selfie to get the blue tick"
+                    },
+                    onClick = onVerify,
+                )
+                SettingRow(Icons.AutoMirrored.Outlined.HelpOutline, "Help and support", subtitle = "Common questions and contact", onClick = onHelp)
                 SettingRow(Icons.Outlined.Lock, "Privacy and calls", subtitle = "Who can call me, online status, notifications", onClick = onPrivacy)
                 SettingRow(Icons.Outlined.Policy, "Privacy Policy", onClick = { onLegal(LegalDoc.PRIVACY) })
                 SettingRow(Icons.Outlined.Description, "Terms of Service", onClick = { onLegal(LegalDoc.TERMS) })

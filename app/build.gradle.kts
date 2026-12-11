@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // Google Play requires new apps and updates to target API 36 (Android 16) from 31 Aug 2026.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
@@ -42,7 +42,11 @@ android {
             dimension = "backend"
             buildConfigField("boolean", "DEMO_BACKEND", "false")
             buildConfigField("String", "DEMO_OTP_HINT", "\"\"")
-            buildConfigField("String", "API_BASE_URL", "\"https://api.voiceconnect.example/v1/\"")
+            // Set with -PapiBaseUrl=https://<your-server>/v1/ (CI reads the API_BASE_URL repository variable).
+            val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)?.takeIf { it.isNotBlank() } ?: "https://api.voiceconnect.example/v1/"
+            buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+            // Voice SDK ships native code; phones only, no emulator ABIs, to keep the download small.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
 
@@ -99,6 +103,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
+    "prodImplementation"(libs.agora.voice)
     debugImplementation(libs.okhttp.logging)
 
     testImplementation(libs.junit)
