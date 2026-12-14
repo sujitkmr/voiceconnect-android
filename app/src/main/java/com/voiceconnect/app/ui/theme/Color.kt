@@ -18,7 +18,8 @@ object VcColors {
     val AgeBadgeBg = Color(0xFFFCE4EE)
     val AgeBadgeText = Color(0xFFC2185B)
     val Online = Color(0xFF22C55E)
-    val Offline = Color(0xFF9CA3AF)
+    // Muted brand purple instead of grey, so "offline" and "can't press" still look on-theme.
+    val Offline = Color(0xFFAE9ECF)
     val Verified = Color(0xFF3B82F6)
     val Danger = Color(0xFFEF4444)
     val Success = Color(0xFF16A34A)

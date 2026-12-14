@@ -2,6 +2,9 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v1.3.2 (2026-12-14)
+- Offline dot and disabled +/- rate buttons now soft purple, not grey
+
 ## v1.3.1 (2026-12-14)
 - Logo on start-up screen now on purple (was white on white)
 - Disabled buttons (Send code, Verify) stay light purple, not grey
