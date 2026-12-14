@@ -41,6 +41,8 @@ interface ApiService {
     @Multipart @POST("me/avatar") suspend fun uploadAvatar(@Part file: MultipartBody.Part): MyProfile
     @Multipart @POST("me/verification/selfie") suspend fun uploadSelfie(@Part file: MultipartBody.Part): MyProfile
     @Multipart @POST("me/verification/id") suspend fun uploadId(@Part file: MultipartBody.Part): MyProfile
+    @PUT("me/role") suspend fun setRole(@Body body: RoleRequest): MyProfile
+    @PUT("me/rate") suspend fun setRate(@Body body: RateRequest): MyProfile
     @GET("me/privacy") suspend fun privacy(): PrivacySettings
     @PUT("me/privacy") suspend fun updatePrivacy(@Body body: PrivacySettings): PrivacySettings
     @POST("me/onboarding/complete") suspend fun completeOnboarding(@Body body: ConsentRequest): MyProfile
@@ -90,6 +92,8 @@ interface ApiService {
 @Serializable data class VerifyOtpRequest(val requestId: String, val code: String)
 @Serializable data class BasicsRequest(val fullName: String, val dateOfBirth: String, val city: String, val state: String)
 @Serializable data class DetailsRequest(val languages: List<String>, val bio: String, val interests: List<String>)
+@Serializable data class RoleRequest(val gender: String, val ratePerMinute: Int? = null)
+@Serializable data class RateRequest(val ratePerMinute: Int)
 @Serializable data class ConsentRequest(val legalVersion: String, val acceptedTerms: Boolean, val acceptedPrivacy: Boolean, val acceptedGuidelines: Boolean)
 @Serializable data class PageDto<T>(val items: List<T>, val nextCursor: String? = null)
 @Serializable data class WalletDto(val balanceChips: Int)

@@ -6,6 +6,8 @@ import com.voiceconnect.core.domain.Validators
 import com.voiceconnect.core.model.AccountStatus
 import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallPermission
+import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.domain.ListenerRate
 import com.voiceconnect.core.model.Language
 import com.voiceconnect.core.model.MyProfile
 import com.voiceconnect.core.model.PrivacySettings
@@ -36,7 +38,7 @@ class Services(
         val displayName: String, val dob: String, val city: String, val state: String, val languages: List<String>,
         val bio: String, val interests: List<String>, val avatarId: String?, val selfieStatus: VerificationStatus,
         val idStatus: VerificationStatus, val status: AccountStatus, val hidden: Boolean, val rate: Int,
-        val privacy: PrivacySettings, val lastSeenMs: Long, val deletionDueMs: Long?,
+        val privacy: PrivacySettings, val lastSeenMs: Long, val deletionDueMs: Long?, val gender: Gender? = null,
     )
 
     private fun ResultSet.user() = User(
@@ -51,6 +53,7 @@ class Services(
             allowNotifications = getBoolean("allow_notifications"), availableForCalls = getBoolean("available_for_calls"),
         ),
         lastSeenMs = getLong("last_seen_ms"), deletionDueMs = longOrNull("deletion_due_ms"),
+        gender = getString("gender")?.let { g -> Gender.entries.firstOrNull { it.name == g } },
     )
 
     fun Tx.userById(id: String): User? = one("SELECT * FROM users WHERE id = ?", id) { it.user() }
@@ -63,12 +66,14 @@ class Services(
         id = id, fullName = fullName, displayName = displayName, dateOfBirth = dob, city = city, state = state,
         languages = languages, bio = bio, interests = interests, avatarUrl = avatarUrl(avatarId), phoneVerified = mobile != null,
         email = email, emailVerified = emailVerified, selfieStatus = selfieStatus, idStatus = idStatus, status = status,
+        gender = gender, ratePerMinuteChips = if (gender == Gender.FEMALE) rate else 0,
     )
 
     fun User.toPublic(now: Long, favourite: Boolean) = Profile(
         id = id, displayName = displayName, age = runCatching { AgePolicy.ageOn(LocalDate.parse(dob), LocalDate.now()) }.getOrDefault(0),
         city = city, state = state, languages = languages, avatarUrl = avatarUrl(avatarId), bio = bio, interests = interests,
         isOnline = isOnline(now), isVerified = selfieStatus == VerificationStatus.VERIFIED, ratePerMinuteChips = rate, isFavorite = favourite,
+        gender = gender,
     )
 
     /** Resolves a bearer token and records presence. */
@@ -243,6 +248,29 @@ class Services(
             ?.takeIf { it.first == "avatar" || admin }?.second ?: notFound()
     }
 
+    /** Sets gender (and so the listener/speaker role) once. It can't be changed afterwards. */
+    fun setRole(user: User, r: RoleRequest): MyProfile = db.tx {
+        val gender = Gender.entries.firstOrNull { it.name == r.gender } ?: bad("Choose woman or man")
+        val u = userById(user.id)!!
+        if (u.gender != null && u.gender != gender) forbidden("Gender can't be changed after sign-up.")
+        if (gender == Gender.FEMALE) {
+            val rate = r.ratePerMinute ?: ListenerRate.DEFAULT
+            ListenerRate.error(rate)?.let { bad(it) }
+            exec("UPDATE users SET gender = ?, rate_per_minute = ? WHERE id = ?", gender.name, rate, user.id)
+        } else {
+            exec("UPDATE users SET gender = ? WHERE id = ?", gender.name, user.id)
+        }
+        userById(user.id)!!.toMine()
+    }
+
+    /** Listeners can change their per-minute rate. Calls already in progress keep the rate they started with. */
+    fun setRate(user: User, r: RateRequest): MyProfile = db.tx {
+        if (userById(user.id)?.gender != Gender.FEMALE) forbidden("Only listeners set a rate.")
+        ListenerRate.error(r.ratePerMinute)?.let { bad(it) }
+        exec("UPDATE users SET rate_per_minute = ? WHERE id = ?", r.ratePerMinute, user.id)
+        userById(user.id)!!.toMine()
+    }
+
     fun updatePrivacy(user: User, p: PrivacySettings): PrivacySettings = db.tx {
         exec(
             "UPDATE users SET who_can_call = ?, show_online = ?, allow_notifications = ?, available_for_calls = ? WHERE id = ?",
@@ -255,11 +283,12 @@ class Services(
         if (!(r.acceptedTerms && r.acceptedPrivacy && r.acceptedGuidelines)) bad("Please accept the Terms, Privacy Policy and Community Guidelines")
         val u = userById(user.id)!!
         if (u.dob.isBlank() || u.displayName.isBlank()) bad("Please finish your profile first")
+        if (u.gender == null) bad("Choose woman or man to finish sign-up")
         if (u.languages.isEmpty()) exec("UPDATE users SET languages = 'en' WHERE id = ?", u.id)
         if (u.status == AccountStatus.ONBOARDING) {
             val status = if (config.autoApprove) "ACTIVE" else "UNDER_REVIEW"
             exec("UPDATE users SET status = ?, legal_version = ?, consent_ms = ? WHERE id = ?", status, r.legalVersion.take(20), clock(), u.id)
-            if (config.welcomeChips > 0) {
+            if (config.welcomeChips > 0 && u.gender == Gender.MALE) {
                 credit(u.id, "welcome:${u.id}", config.welcomeChips, "ADJUSTMENT", null, "welcome-bonus", "Welcome chips")
                 notify(u.id, "Welcome chips added", "We added ${config.welcomeChips} chips so you can try your first call.")
             }
@@ -331,6 +360,9 @@ class Services(
             """.trimIndent(),
         )
         args += user.id
+        // Speakers (men) see listeners (women). Listeners don't browse: they receive calls.
+        if (user.gender != Gender.MALE) return@tx PageDto(emptyList<Profile>(), null)
+        sql.append(" AND u.gender = 'FEMALE'")
         if (favouritesOnly) sql.append(" AND f.peer_id IS NOT NULL")
         if (onlineOnly) { sql.append(" AND u.show_online = TRUE AND u.last_seen_ms > ?"); args += now - ONLINE_WINDOW_MS }
         if (!language.isNullOrBlank()) { sql.append(" AND (',' || u.languages || ',') LIKE ?"); args += "%,${language.take(5)},%" }

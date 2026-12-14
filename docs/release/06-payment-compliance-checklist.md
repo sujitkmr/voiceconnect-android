@@ -9,7 +9,7 @@
 ## How the app is built
 | Item | Implementation | Status |
 |---|---|---|
-| Play Billing for chip packs | `BillingManager`: consumable INAPP products `chips_100` … `chips_5000`, obfuscated account ID, pending purchase support | Built |
+| Play Billing for chip packs | `BillingManager`: consumable INAPP products `chips_100` … `chips_500`, obfuscated account ID, pending purchase support | Built |
 | Server verification | App sends purchase token; server calls Play Developer API `purchases.products.get`, checks state, product and account, then credits once per token | Server: to build |
 | Consume after credit | App consumes only after the server confirms; unconsumed purchases are re-sent on next launch | Built |
 | Idempotent crediting | `ChipLedger.creditPurchase` rejects duplicate references (unit tested) | Built (logic) |

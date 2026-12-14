@@ -12,18 +12,22 @@ class ChipCatalogTest {
     private val catalog = ChipCatalog.DEFAULT
     private val now = 1_800_000_000_000L
 
-    @Test fun `base pack has no bonus`() {
-        val first = catalog.offers(emptyList(), now).first()
-        assertEquals(15, first.baseChips)
-        assertEquals(0, first.volumeBonusChips)
-        assertEquals(0, first.extraPercentVsBase)
+    @Test fun `packs give one chip per rupee plus the recharge bonus`() {
+        val byId = catalog.offers(emptyList(), now).associateBy { it.pack.productId }
+        assertEquals(110, byId.getValue("chips_100").totalChips)
+        assertEquals(240, byId.getValue("chips_200").totalChips)
+        assertEquals(390, byId.getValue("chips_300").totalChips)
+        assertEquals(600, byId.getValue("chips_400").totalChips)
+        assertEquals(750, byId.getValue("chips_500").totalChips)
     }
 
-    @Test fun `bigger packs show the true extra percentage`() {
+    @Test fun `extra percentage shown matches the tier`() {
         val byId = catalog.offers(emptyList(), now).associateBy { it.pack.productId }
-        assertEquals(16, byId.getValue("chips_200").extraPercentVsBase) // 35 vs 30
-        assertEquals(20, byId.getValue("chips_500").extraPercentVsBase) // 90 vs 75
-        assertEquals(26, byId.getValue("chips_5000").extraPercentVsBase) // 950 vs 750
+        assertEquals(100, byId.getValue("chips_100").baseChips)
+        assertEquals(10, byId.getValue("chips_100").volumeBonusChips)
+        assertEquals(10, byId.getValue("chips_100").extraPercentVsBase)
+        assertEquals(20, byId.getValue("chips_200").extraPercentVsBase)
+        assertEquals(50, byId.getValue("chips_500").extraPercentVsBase)
     }
 
     @Test fun `reference 50 percent off claim is rejected`() {
@@ -31,18 +35,17 @@ class ChipCatalogTest {
         assertTrue(result is PromoClaimValidator.Result.Misleading)
     }
 
-    @Test fun `reference 50 percent extra banner is rejected without a promotion`() {
-        val result = PromoClaimValidator.checkExtraChipsClaim(50, catalog.offers(emptyList(), now))
-        assertTrue(result is PromoClaimValidator.Result.Misleading)
+    @Test fun `up to 50 percent extra claim is backed by the 500 pack, 60 is not`() {
+        val offers = catalog.offers(emptyList(), now)
+        assertEquals(PromoClaimValidator.Result.Ok, PromoClaimValidator.checkExtraChipsClaim(50, offers))
+        assertTrue(PromoClaimValidator.checkExtraChipsClaim(60, offers) is PromoClaimValidator.Result.Misleading)
     }
 
-    @Test fun `a real promotion makes the claim true and adds the chips`() {
+    @Test fun `a real promotion adds chips on top`() {
         val promo = Promotion("diwali", 50, now - 1, now + 1000, setOf("chips_100"))
-        val offers = catalog.offers(listOf(promo), now)
-        val first = offers.first { it.pack.productId == "chips_100" }
-        assertEquals(7, first.promoChips)
-        assertEquals(22, first.totalChips)
-        assertEquals(PromoClaimValidator.Result.Ok, PromoClaimValidator.checkExtraChipsClaim(46, offers))
+        val first = catalog.offers(listOf(promo), now).first { it.pack.productId == "chips_100" }
+        assertEquals(55, first.promoChips)
+        assertEquals(165, first.totalChips)
     }
 
     @Test fun `expired promotion is ignored`() {

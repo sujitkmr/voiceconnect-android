@@ -70,6 +70,11 @@ import com.voiceconnect.app.ui.components.VcCard
 import com.voiceconnect.app.ui.theme.VcColors
 import com.voiceconnect.app.ui.vcViewModel
 import com.voiceconnect.core.payment.PackOffer
+import com.voiceconnect.core.payment.RechargeBonus
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.voiceconnect.core.payment.formatRupees
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +89,17 @@ data class WalletUiState(
     val selected: String? = null,
     val playPrices: Map<String, String> = emptyMap(),
     val error: String? = null,
-)
+    /** What the user typed in "Enter amount", in whole rupees. */
+    val customInput: String = "",
+    val customError: String? = null,
+) {
+    val customSelected get() = selected == CUSTOM
+    val customRupees: Int? get() = customInput.trim().toIntOrNull()
+
+    companion object {
+        const val CUSTOM = "custom"
+    }
+}
 
 class WalletViewModel(private val wallet: WalletRepository, private val billing: BillingManager) : ViewModel() {
     private val _state = MutableStateFlow(WalletUiState())
@@ -113,10 +128,21 @@ class WalletViewModel(private val wallet: WalletRepository, private val billing:
         }
     }
 
-    fun select(productId: String) = _state.update { it.copy(selected = productId) }
+    fun select(productId: String) = _state.update { it.copy(selected = productId, customError = null) }
+
+    fun setCustom(v: String) = _state.update {
+        it.copy(customInput = v.filter { c -> c.isDigit() }.take(5), selected = WalletUiState.CUSTOM, customError = null)
+    }
 
     fun buy(activity: Activity) {
-        val id = _state.value.selected ?: return
+        val s = _state.value
+        val id = s.selected ?: return
+        if (id == WalletUiState.CUSTOM) {
+            val err = RechargeBonus.customAmountError(s.customInput)
+            if (err != null) { _state.update { it.copy(customError = err) }; return }
+            viewModelScope.launch { billing.purchaseCustom(s.customRupees!!) }
+            return
+        }
         viewModelScope.launch { billing.purchase(activity, id) }
     }
 }
@@ -162,10 +188,12 @@ fun WalletScreen(snackbar: SnackbarHostState, onTransactions: () -> Unit, onRefu
                 return@Column
             }
             state.offers.firstOrNull { it.activePromotion != null }?.let { PromoCard(it) }
-            Text("Choose a chip pack", style = MaterialTheme.typography.titleMedium, color = VcColors.TextPrimary, modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp))
+            BonusTiersCard()
+            Text("Choose an amount", style = MaterialTheme.typography.titleMedium, color = VcColors.TextPrimary, modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp))
             PackGrid(state, vm::select)
+            CustomAmountCard(state, vm::setCustom)
             PrimaryButton(
-                "Buy now",
+                if (state.customSelected) state.customRupees?.let { "Recharge ${formatRupees(it * 100L)}" } ?: "Recharge" else "Recharge now",
                 { (context as? Activity)?.let(vm::buy) },
                 icon = Icons.Filled.Bolt,
                 enabled = state.selected != null && !state.loading,
@@ -179,7 +207,7 @@ fun WalletScreen(snackbar: SnackbarHostState, onTransactions: () -> Unit, onRefu
             InfoStrip(
                 Icons.Outlined.Info,
                 "Chips are a digital item used only for calls in VoiceConnect. They have no cash value and can't be withdrawn or transferred. " +
-                    "Prices shown by Google Play include applicable taxes. Bonus chips are already included in each pack's total.",
+                    "Prices shown by Google Play include applicable taxes. 1 chip = ₹1 of talk time, and bonus chips are already included in each total.",
                 modifier = Modifier.widthIn(max = 720.dp),
             )
             Text(
@@ -255,6 +283,7 @@ private fun PackGrid(state: WalletUiState, onSelect: (String) -> Unit) {
 @Composable
 private fun PackCard(offer: PackOffer, price: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val bonus = offer.volumeBonusChips + offer.promoChips
+    val percent = offer.extraPercentVsBase
     Box(modifier) {
         Column(
             Modifier
@@ -274,7 +303,7 @@ private fun PackCard(offer: PackOffer, price: String, selected: Boolean, onClick
             Text("${offer.totalChips} chips", style = MaterialTheme.typography.titleSmall, color = VcColors.Primary)
             Spacer(Modifier.height(6.dp))
             Text(
-                if (bonus > 0) "incl. $bonus bonus" else "Starter pack",
+                if (bonus > 0) "+$percent% extra" else "Starter pack",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (bonus > 0) VcColors.AgeBadgeText else VcColors.TextSecondary,
                 textAlign = TextAlign.Center,
@@ -302,5 +331,73 @@ private fun PackCard(offer: PackOffer, price: String, selected: Boolean, onClick
                 modifier = Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 16.dp).size(20.dp),
             )
         }
+    }
+}
+
+/** The recharge bonus table, straight from [RechargeBonus] so the screen can't promise more than is credited. */
+@Composable
+private fun BonusTiersCard() {
+    val tiers = listOf(
+        "Up to ₹100" to RechargeBonus.bonusPercent(100),
+        "₹101 to ₹199" to RechargeBonus.bonusPercent(150),
+        "₹200 to ₹299" to RechargeBonus.bonusPercent(200),
+        "₹300 to ₹399" to RechargeBonus.bonusPercent(300),
+        "₹400 and above" to RechargeBonus.bonusPercent(400),
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .widthIn(max = 720.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFFFDF6E3), Color(0xFFF3ECFF))))
+            .border(1.dp, VcColors.GoldLight, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Extra talk time on every recharge", style = MaterialTheme.typography.titleMedium, color = VcColors.TextPrimary)
+        tiers.forEach { (range, pct) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(range, style = MaterialTheme.typography.bodyMedium, color = VcColors.TextSecondary, modifier = Modifier.weight(1f))
+                Text("+$pct%", style = MaterialTheme.typography.titleSmall, color = VcColors.GoldDeep)
+            }
+        }
+        Text("Example: ₹100 gives 110 chips.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+    }
+}
+
+/** "Enter amount": any whole rupee amount above ₹100, with the chips it buys shown live. */
+@Composable
+private fun CustomAmountCard(state: WalletUiState, onChange: (String) -> Unit) {
+    val rupees = state.customRupees
+    val valid = RechargeBonus.customAmountError(state.customInput) == null
+    VcCard(Modifier.widthIn(max = 720.dp), borderColor = if (state.customSelected) VcColors.Primary else VcColors.CardBorder) {
+        Text("Or enter your own amount", style = MaterialTheme.typography.titleSmall, color = VcColors.TextPrimary)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = state.customInput,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            prefix = { Text("₹") },
+            placeholder = { Text("More than 100") },
+            singleLine = true,
+            isError = state.customError != null,
+            supportingText = {
+                Text(
+                    when {
+                        state.customError != null -> state.customError
+                        rupees != null && valid -> "You get ${RechargeBonus.totalChips(rupees)} chips (+${RechargeBonus.bonusPercent(rupees)}% extra)"
+                        else -> "Minimum ₹${RechargeBonus.CUSTOM_MIN_RUPEES}"
+                    },
+                )
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = VcColors.Primary,
+                unfocusedBorderColor = VcColors.CardBorder,
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+            ),
+        )
     }
 }

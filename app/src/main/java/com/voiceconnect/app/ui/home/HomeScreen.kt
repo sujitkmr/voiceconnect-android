@@ -144,7 +144,7 @@ fun HomeScreen(
                 }
                 else -> Unit
             }
-            if (balance < 5) {
+            if (balance < LOW_BALANCE_CHIPS) {
                 item(key = "lowBalance", contentType = "banner") { LowBalanceBanner(balance, onBuyChips) }
             }
 
@@ -242,6 +242,9 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
     )
 }
 
+/** Below this the banner suggests a recharge: about 2 minutes at a typical listener rate. */
+private const val LOW_BALANCE_CHIPS = 10
+
 /** Honest replacement for the reference's "50% extra" banner: shown only when chips are low. */
 @Composable
 private fun LowBalanceBanner(balance: Int, onBuy: () -> Unit) {
@@ -258,7 +261,7 @@ private fun LowBalanceBanner(balance: Int, onBuy: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("You have $balance chips", style = MaterialTheme.typography.titleSmall, color = VcColors.TextPrimary)
-            Text("Top up to keep talking. Bigger packs include bonus chips.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+            Text("Recharge to keep talking. Get 10% to 50% extra talk time.", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
         Spacer(Modifier.width(8.dp))
         Text(

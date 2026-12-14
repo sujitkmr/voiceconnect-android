@@ -141,6 +141,10 @@ class RemoteBackend(
     override suspend fun registerPushToken(token: String) { runCatching { api.pushToken(PushTokenRequest(token)) } }
     override suspend fun uploadSelfie(photo: Uri) { _me.value = call { api.uploadSelfie(filePart("file", photo)) } }
     override suspend fun uploadIdDocument(document: Uri) { _me.value = call { api.uploadId(filePart("file", document)) } }
+    override suspend fun setRole(gender: com.voiceconnect.core.model.Gender, ratePerMinute: Int?) {
+        _me.value = call { api.setRole(RoleRequest(gender.name, ratePerMinute)) }
+    }
+    override suspend fun setRate(ratePerMinute: Int) { _me.value = call { api.setRate(RateRequest(ratePerMinute)) } }
     override suspend fun privacy(): PrivacySettings = call { api.privacy() }
     override suspend fun updatePrivacy(settings: PrivacySettings) { call { api.updatePrivacy(settings) } }
     override suspend fun completeOnboarding(legalVersion: String) {

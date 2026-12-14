@@ -44,6 +44,9 @@ import com.voiceconnect.app.ui.call.CallScreen
 import com.voiceconnect.app.ui.call.CallSummaryScreen
 import com.voiceconnect.app.ui.history.CallHistoryScreen
 import com.voiceconnect.app.ui.home.HomeScreen
+import com.voiceconnect.app.ui.home.ChooseRoleScreen
+import com.voiceconnect.app.ui.home.ListenerHomeScreen
+import com.voiceconnect.core.model.Gender
 import com.voiceconnect.app.ui.home.PeerScreen
 import com.voiceconnect.app.ui.notifications.NotificationsScreen
 import com.voiceconnect.app.data.IncomingCall
@@ -75,12 +78,15 @@ import com.voiceconnect.app.ui.wallet.WalletScreen
 
 private data class Tab(val route: Any, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
-private val TABS = listOf(
+private val SPEAKER_TABS = listOf(
     Tab(HomeRoute, "Home", Icons.Outlined.Home, Icons.Filled.Home),
     Tab(CallsRoute, "Calls", Icons.Outlined.History, Icons.Filled.History),
     Tab(WalletRoute, "Wallet", Icons.Outlined.AccountBalanceWallet, Icons.Filled.AccountBalanceWallet),
     Tab(SafetyRoute, "Safety", Icons.Outlined.Shield, Icons.Filled.Shield),
 )
+
+/** Listeners don't buy chips, so they have no Wallet tab. */
+private val LISTENER_TABS = SPEAKER_TABS.filter { it.route != WalletRoute }
 
 @Composable
 fun VcApp(signedIn: Boolean, onboarded: Boolean) {
@@ -106,7 +112,10 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
     // While the app is open, check every 3 seconds whether someone is calling.
     val session by container.session.session.collectAsStateWithLifecycle(initialValue = null)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val canReceive = session?.isSignedIn == true && session?.onboardingComplete == true
+    val me by container.profile.me.collectAsStateWithLifecycle()
+    val isListener = me?.gender == Gender.FEMALE
+    // Only listeners (women) receive calls.
+    val canReceive = session?.isSignedIn == true && session?.onboardingComplete == true && isListener
     LaunchedEffect(canReceive) {
         if (!canReceive) return@LaunchedEffect
         val shown = mutableSetOf<String>()
@@ -137,7 +146,7 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
         bottomBar = {
             if (showBar) {
                 NavigationBar(containerColor = Color.White) {
-                    TABS.forEach { tab ->
+                    (if (isListener) LISTENER_TABS else SPEAKER_TABS).forEach { tab ->
                         val selected = dest?.hasRoute(tab.route::class) == true
                         NavigationBarItem(
                             selected = selected,
@@ -220,13 +229,33 @@ private fun graphIdOf(nav: NavHostController) = nav.graph.id
 
 private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController, snackbar: SnackbarHostState, toWelcome: () -> Unit, onboarding: OnboardingViewModel) {
     composable<HomeRoute> {
-        HomeScreen(
-            snackbar = snackbar,
-            onNotifications = { nav.navigate(NotificationsRoute) },
-            onMyProfile = { nav.navigate(MyProfileRoute) },
-            onCall = { nav.navigate(CallRoute(it.id)) },
-            onBuyChips = { nav.switchTab(WalletRoute) },
-        )
+        val container = com.voiceconnect.app.ui.appContainer()
+        val me by container.profile.me.collectAsStateWithLifecycle()
+        when {
+            me == null -> {
+                // Profile still loading (or offline): retry quietly until it arrives.
+                LaunchedEffect(Unit) {
+                    while (true) { runCatching { container.profile.refresh() }; delay(5_000) }
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(color = VcColors.Primary)
+                }
+            }
+            me?.gender == null -> ChooseRoleScreen(snackbar)
+            me?.gender == Gender.FEMALE -> ListenerHomeScreen(
+                snackbar = snackbar,
+                onNotifications = { nav.navigate(NotificationsRoute) },
+                onMyProfile = { nav.navigate(MyProfileRoute) },
+                onCallHistory = { nav.switchTab(CallsRoute) },
+            )
+            else -> HomeScreen(
+                snackbar = snackbar,
+                onNotifications = { nav.navigate(NotificationsRoute) },
+                onMyProfile = { nav.navigate(MyProfileRoute) },
+                onCall = { nav.navigate(CallRoute(it.id)) },
+                onBuyChips = { nav.switchTab(WalletRoute) },
+            )
+        }
     }
     composable<CallsRoute> { CallHistoryScreen(onOpenProfile = { nav.navigate(PeerRoute(it)) }) }
     composable<WalletRoute> {

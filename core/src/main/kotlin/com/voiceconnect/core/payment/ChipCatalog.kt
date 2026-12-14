@@ -44,15 +44,16 @@ data class PackOffer(
  * Builds the offers shown in the wallet from the catalog. All marketing numbers on screen are
  * derived here, so a promotional claim can never differ from what the user receives.
  */
-class ChipCatalog(val packs: List<ChipPack>) {
+class ChipCatalog(
+    val packs: List<ChipPack>,
+    /** Price of one chip before any bonus: ₹1. */
+    val basePaisePerChip: Double = RechargeBonus.PAISE_PER_CHIP.toDouble(),
+) {
     init {
         require(packs.isNotEmpty()) { "Catalog must have at least one pack" }
         require(packs.map { it.productId }.toSet().size == packs.size) { "Duplicate product IDs" }
         require(packs.all { it.pricePaise > 0 && it.chips > 0 }) { "Price and chips must be positive" }
     }
-
-    /** The base price of one chip, taken from the smallest (lowest-priced) pack. */
-    val basePaisePerChip: Double = packs.minBy { it.pricePaise }.let { it.pricePaise.toDouble() / it.chips }
 
     fun offers(promotions: List<Promotion>, nowEpochMs: Long): List<PackOffer> = packs.sortedBy { it.pricePaise }.map { pack ->
         val base = (pack.pricePaise / basePaisePerChip).toInt()
@@ -72,17 +73,13 @@ class ChipCatalog(val packs: List<ChipPack>) {
     fun basePaiseFor(chips: Int): Long = (chips * basePaisePerChip).roundToInt().toLong()
 
     companion object {
-        /** Packs from the reference design; chips per pack unchanged, labels made honest. */
-        val DEFAULT = ChipCatalog(
-            listOf(
-                ChipPack("chips_100", 100_00, 15, mostPopular = true),
-                ChipPack("chips_200", 200_00, 35),
-                ChipPack("chips_500", 500_00, 90),
-                ChipPack("chips_1000", 1_000_00, 180),
-                ChipPack("chips_2000", 2_000_00, 380),
-                ChipPack("chips_5000", 5_000_00, 950),
-            )
-        )
+        /** Fixed recharge packs. Chips = ₹1 per chip plus the [RechargeBonus] tier for that amount. */
+        val PACK_RUPEES = listOf(100, 200, 300, 400, 500)
+
+        fun packFor(rupees: Int, mostPopular: Boolean = false) =
+            ChipPack("chips_$rupees", rupees * RechargeBonus.PAISE_PER_CHIP, RechargeBonus.totalChips(rupees), mostPopular)
+
+        val DEFAULT = ChipCatalog(PACK_RUPEES.map { packFor(it, mostPopular = it == 200) })
     }
 }
 

@@ -119,10 +119,18 @@ fun PreCallSheet(
             CostLine("Your balance", "$balance chips")
             CostLine("Talk time available", if (minutes == null) "Unlimited" else "$minutes min")
             Spacer(Modifier.height(10.dp))
+            if (meter.canStart(balance) && meter.balanceIsLowForCall(balance)) {
+                Text(
+                    "Only $minutes min of talk time left. Recharge first for a longer call.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VcColors.Warning,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             InfoStrip(
                 Icons.Outlined.Info,
-                "Charged per started minute. The first ${meter.graceSeconds} seconds are free. Time on hold is charged. " +
-                    "The call ends when your chips run out; we warn you 1 minute before.",
+                "Charging starts only when ${profile.displayName} answers, by the whole minute (never per second). " +
+                    "We warn you when 2 minutes are left, and the call ends when your chips run out.",
             )
             Spacer(Modifier.height(16.dp))
             if (meter.canStart(balance)) {

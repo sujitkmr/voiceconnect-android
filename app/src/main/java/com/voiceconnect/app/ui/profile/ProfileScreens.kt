@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
@@ -133,6 +134,14 @@ fun MyProfileScreen(
             Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (p?.status == AccountStatus.SUSPENDED) {
                     InfoStrip(Icons.Outlined.Lock, "Your account is suspended after a safety review, so you can't make or receive calls. Write to ${BuildConfig.SUPPORT_EMAIL} if you think this is a mistake.")
+                }
+                me?.gender?.let { g ->
+                    SettingRow(
+                        Icons.Outlined.Person,
+                        if (g == com.voiceconnect.core.model.Gender.FEMALE) "Listener" else "Speaker",
+                        subtitle = "${g.label}, set at sign-up and can't be changed" +
+                            if (g == com.voiceconnect.core.model.Gender.FEMALE) " · ${me?.ratePerMinuteChips} chips/min" else "",
+                    )
                 }
                 SettingRow(Icons.Outlined.Edit, "Edit profile", subtitle = "Languages, about me, interests", onClick = onEdit)
                 SettingRow(

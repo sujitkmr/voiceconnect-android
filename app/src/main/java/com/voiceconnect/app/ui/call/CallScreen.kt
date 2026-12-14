@@ -259,7 +259,7 @@ private fun StatusLine(s: CallUiState) {
         if (s.lowBalanceWarning) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Less than a minute of chips left. The call will end automatically.",
+                "Only ${s.minutesLeft ?: 1} min of talk time left. The call ends automatically when your chips run out.",
                 color = Color.White,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,

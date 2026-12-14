@@ -25,6 +25,9 @@ See the UI specification doc (shared separately) and `docs/release/11-store-grap
 
 Deliberate changes from the references for Play policy: neutral "Home/Discover" instead of "Find Girls"/"Females"; chips-only balance; no "50% OFF"; bonus figures computed from real pack values; Report and Block everywhere; 18+ age gate first.
 
+## Versions
+What each version added is in [RELEASE_NOTES.md](RELEASE_NOTES.md). Add a section there with every version bump.
+
 ## Before release
 Work through `docs/release/README.md`, especially the production deployment checklist and the payment compliance checklist. UPI through India user choice billing stays off (`USER_CHOICE_BILLING_ENABLED = false`) until Google approves enrolment; UPI is already available inside Google Play's own checkout.
 

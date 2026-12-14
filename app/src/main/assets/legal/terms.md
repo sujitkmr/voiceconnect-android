@@ -25,7 +25,7 @@ We may review reports, remove content and limit, suspend or close accounts that 
 ## 4. Chips and calls
 - Chips are a digital item, sold through Google Play (or an alternative payment option where Google Play offers it), and used only to pay for calls in VoiceConnect
 - Chips have no cash value. They cannot be withdrawn, exchanged for money or transferred to another account
-- Each profile shows its rate in chips per minute before you call. Calls are charged per started minute after the first 10 seconds, including time on hold. A call ends automatically when your chips run out
+- Each profile shows its rate in chips per minute before you call. Calls are charged by the whole minute (never per second) from when the listener answers, after the first 10 seconds, including time on hold. You are warned when 2 minutes of chips are left, and a call ends automatically when your chips run out
 - Refunds are described in our Payments and Refunds policy
 
 ## 5. Safety

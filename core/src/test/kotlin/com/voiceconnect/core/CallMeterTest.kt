@@ -29,11 +29,21 @@ class CallMeterTest {
         assertEquals(180, meter.maxConnectedSeconds(10))
     }
 
-    @Test fun `warns in the last minute then ends`() {
-        assertFalse(meter.shouldWarnLowBalance(100, 10))
-        assertTrue(meter.shouldWarnLowBalance(130, 10))
+    @Test fun `warns when 2 minutes are left then ends`() {
+        // 10 chips at 3/min = 3 minutes (180 s). Warning from 60 s connected (120 s left).
+        assertFalse(meter.shouldWarnLowBalance(59, 10))
+        assertTrue(meter.shouldWarnLowBalance(60, 10))
+        assertTrue(meter.shouldWarnLowBalance(170, 10))
         assertFalse(meter.mustEnd(179, 10))
         assertTrue(meter.mustEnd(180, 10))
+    }
+
+    @Test fun `110 chips at 3 per minute last 36 minutes`() {
+        assertEquals(36, meter.affordableMinutes(110))
+        assertFalse(meter.balanceIsLowForCall(110))
+        assertTrue(meter.balanceIsLowForCall(6))
+        assertTrue(meter.balanceIsLowForCall(8))
+        assertFalse(meter.balanceIsLowForCall(9))
     }
 
     @Test fun `free rate never ends`() {

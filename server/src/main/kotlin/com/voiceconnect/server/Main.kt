@@ -77,7 +77,7 @@ fun Application.voiceConnect(s: Services, runSweeper: Boolean = true) {
     }
 
     routing {
-        get("/health") { call.respond(HealthDto(true, "1.1.0")) }
+        get("/health") { call.respond(HealthDto(true, "1.3.0")) }
         staticResources("/", "site") {
             default("index.html")
             extensions("html")
@@ -102,6 +102,8 @@ fun Application.voiceConnect(s: Services, runSweeper: Boolean = true) {
             post("me/avatar") { upload(s, "avatar") }
             post("me/verification/selfie") { upload(s, "selfie") }
             post("me/verification/id") { upload(s, "id") }
+            put("me/role") { val u = call.user(s); call.respond(io { s.setRole(u, call.receive()) }) }
+            put("me/rate") { val u = call.user(s); call.respond(io { s.setRate(u, call.receive()) }) }
             get("me/privacy") { call.respond(call.user(s).privacy) }
             put("me/privacy") { val u = call.user(s); call.respond(io { s.updatePrivacy(u, call.receive<PrivacySettings>()) }) }
             post("me/onboarding/complete") { val u = call.user(s); call.respond(io { s.completeOnboarding(u, call.receive()) }) }

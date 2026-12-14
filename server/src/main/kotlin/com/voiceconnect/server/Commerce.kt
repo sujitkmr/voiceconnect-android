@@ -78,8 +78,10 @@ private fun Tx.call(id: String) = one("SELECT * FROM calls WHERE id = ?", id) {
 fun Services.startCall(user: Services.User, peerId: String): CallTicket = db.tx {
     if (user.status != AccountStatus.ACTIVE) forbidden("Your account can't make calls right now.")
     if (peerId == user.id) bad()
+    if (user.gender != com.voiceconnect.core.model.Gender.MALE) forbidden("Only speakers can place calls. Listeners receive calls.")
     val peer = userById(peerId)?.takeIf { it.status == AccountStatus.ACTIVE && !it.hidden } ?: notFound("This profile is no longer available.")
     if (blockedEitherWay(user.id, peerId)) notFound("This profile is no longer available.")
+    if (peer.gender != com.voiceconnect.core.model.Gender.FEMALE) forbidden("You can only call listeners.")
     if (!peer.privacy.availableForCalls) forbidden("${peer.displayName} isn't taking calls right now.")
     val allowed = when (peer.privacy.whoCanCallMe) {
         CallPermission.EVERYONE -> true

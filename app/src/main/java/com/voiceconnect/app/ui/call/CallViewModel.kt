@@ -34,6 +34,8 @@ data class CallUiState(
     val startingBalance: Int = 0,
     val chipsSoFar: Int = 0,
     val lowBalanceWarning: Boolean = false,
+    /** Whole minutes of talk time the balance still covers (speaker only). */
+    val minutesLeft: Int? = null,
     val endedForBalance: Boolean = false,
     val receipt: CallReceipt? = null,
     /** True when the server has no voice provider yet: the call connects but carries no sound. */
@@ -156,6 +158,7 @@ class CallViewModel(
                         holdSeconds = hold,
                         chipsSoFar = if (it.incoming) 0 else m.chargeFor(seconds),
                         lowBalanceWarning = !it.incoming && m.shouldWarnLowBalance(seconds, it.startingBalance),
+                        minutesLeft = if (it.incoming) null else m.secondsLeft(seconds, it.startingBalance)?.let { left -> (left + 59) / 60 },
                     )
                 }
                 if (!s.incoming && m.mustEnd(seconds, s.startingBalance)) {
