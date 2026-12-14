@@ -128,6 +128,12 @@ fun AboutYouScreen(vm: OnboardingViewModel, state: OnboardingState, onDone: () -
             }
             Text(if (state.avatar == null) "Add a photo (optional)" else "Looks good", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
+        FieldLabel("I am", required = true)
+        GenderPicker(state.gender, vm::setGender, state.fieldErrors["gender"])
+        if (state.gender == com.voiceconnect.core.model.Gender.FEMALE) {
+            FieldLabel("Your rate", required = true)
+            RateStepper(state.ratePerMinute, vm::setRate)
+        }
         VcTextField(state.fullName, vm::setFullName, "Your name", placeholder = "Priya Sharma", required = true, leadingIcon = Icons.Outlined.Person, error = state.fieldErrors["name"])
         FieldLabel("Date of birth", required = true)
         DobField(state.dateOfBirth, state.fieldErrors["dob"]) { vm.setDateOfBirth(it) }

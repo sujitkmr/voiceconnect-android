@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="vc_primary">#FF6C2BD9</color>
+    <color name="vc_primary">#FF4A1D96</color>
+    <color name="vc_primary_dark">#FF2E0F66</color>
     <color name="vc_background">#FFF7F4FE</color>
-    <color name="ic_launcher_background">#FF6C2BD9</color>
+    <color name="ic_launcher_background">#FF4A1D96</color>
 </resources>

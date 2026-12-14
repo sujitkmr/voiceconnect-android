@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,9 +43,8 @@ fun PrimaryButton(
             .defaultMinSize(minHeight = 54.dp)
             .pressable(enabled = active, onClick = onClick)
             .clip(CircleShape)
-            .background(VcColors.buttonBrush)
-            .border(1.dp, VcColors.GoldLight.copy(alpha = 0.55f), CircleShape)
-            .alpha(if (active) 1f else 0.5f),
+            .background(if (enabled) VcColors.buttonBrush else VcColors.buttonDisabledBrush)
+            .border(1.dp, VcColors.GoldLight.copy(alpha = if (enabled) 0.55f else 0.35f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
@@ -106,9 +104,8 @@ fun CallPillButton(
             .height(48.dp)
             .pressable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .clip(CircleShape)
-            .background(VcColors.buttonBrush)
+            .background(if (enabled) VcColors.buttonBrush else VcColors.buttonDisabledBrush)
             .border(1.dp, VcColors.GoldLight.copy(alpha = 0.6f), CircleShape)
-            .alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

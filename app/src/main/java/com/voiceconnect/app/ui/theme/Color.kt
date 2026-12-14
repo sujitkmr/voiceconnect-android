@@ -18,7 +18,8 @@ object VcColors {
     val AgeBadgeBg = Color(0xFFFCE4EE)
     val AgeBadgeText = Color(0xFFC2185B)
     val Online = Color(0xFF22C55E)
-    val Offline = Color(0xFF9CA3AF)
+    // Muted brand purple instead of grey, so "offline" and "can't press" still look on-theme.
+    val Offline = Color(0xFFAE9ECF)
     val Verified = Color(0xFF3B82F6)
     val Danger = Color(0xFFEF4444)
     val Success = Color(0xFF16A34A)
@@ -32,6 +33,8 @@ object VcColors {
 
     val headerBrush = Brush.linearGradient(listOf(HeaderStart, HeaderEnd))
     val buttonBrush = Brush.horizontalGradient(listOf(Color(0xFF5B2AA6), PrimaryDark))
+    /** Disabled buttons stay purple (lighter), never grey, so the screen keeps the brand look. */
+    val buttonDisabledBrush = Brush.horizontalGradient(listOf(Color(0xFFB7A2DC), Color(0xFF9A82C7)))
     val callBrush = Brush.verticalGradient(listOf(CallTop, CallBottom))
     val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep))
     val softBrush = Brush.verticalGradient(listOf(Color(0xFFF3ECFF), Background))

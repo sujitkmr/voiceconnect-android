@@ -64,8 +64,10 @@ class Db(config: Config) {
               legal_version VARCHAR(20),
               consent_ms BIGINT,
               deletion_due_ms BIGINT,
-              push_token VARCHAR(400)
+              push_token VARCHAR(400),
+              gender VARCHAR(10)
             );
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
             CREATE TABLE IF NOT EXISTS sessions (
               token_hash VARCHAR(64) PRIMARY KEY,
               user_id VARCHAR(40) NOT NULL,

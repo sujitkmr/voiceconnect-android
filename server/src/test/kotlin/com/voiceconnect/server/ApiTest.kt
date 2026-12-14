@@ -39,13 +39,14 @@ class ApiTest {
     private fun HttpRequestBuilder.auth(token: String) = header("Authorization", "Bearer $token")
     private fun HttpRequestBuilder.json(body: Any) { contentType(ContentType.Application.Json); setBody(body) }
 
-    private suspend fun HttpClient.signUp(mobile: String, name: String, dob: String = "1995-04-02"): Pair<String, String> {
+    private suspend fun HttpClient.signUp(mobile: String, name: String, dob: String = "1995-04-02", gender: String = "MALE", rate: Int? = null): Pair<String, String> {
         val ticket: OtpTicket = post("/v1/auth/otp/mobile") { json(MobileOtpRequest(mobile)) }.body()
         val session: AuthSession = post("/v1/auth/otp/mobile/verify") { json(VerifyOtpRequest(ticket.requestId, "123456")) }.body()
         assertTrue(session.isNewUser)
         val t = session.accessToken
         assertEquals(HttpStatusCode.OK, put("/v1/me/basics") { auth(t); json(BasicsRequest(name, dob, "Pune", "Maharashtra")) }.status)
         put("/v1/me/details") { auth(t); json(DetailsRequest(listOf("hi", "en"))) }
+        assertEquals(HttpStatusCode.OK, put("/v1/me/role") { auth(t); json(RoleRequest(gender, rate)) }.status)
         val me: MyProfile = post("/v1/me/onboarding/complete") { auth(t); json(ConsentRequest("2026-12-11", true, true, true)) }.body()
         assertEquals("ACTIVE", me.status.name)
         return session.userId to t
@@ -55,19 +56,20 @@ class ApiTest {
 
     @Test
     fun `sign up, discover, call, bill and see history`() = run { c ->
-        val (aId, a) = c.signUp("9876543210", "Asha Rao")
-        val (bId, b) = c.signUp("9876543211", "Bilal Khan")
+        val (aId, a) = c.signUp("9876543210", "Arjun Rao")
+        val (bId, b) = c.signUp("9876543211", "Bina Khan", gender = "FEMALE", rate = 2)
         assertEquals(10, c.balance(a))
 
         val page: PageDto<Profile> = c.get("/v1/profiles?limit=20") { auth(a) }.body()
         assertEquals(listOf(bId), page.items.map { it.id })
         assertTrue(page.items.single().isOnline)
-        assertEquals("Bilal", page.items.single().displayName)
+        assertEquals("Bina", page.items.single().displayName)
+        assertEquals(2, page.items.single().ratePerMinuteChips)
 
         val ticket: CallTicket = c.post("/v1/calls") { auth(a); json(StartCallRequest(bId)) }.body()
         val incoming: List<IncomingCall> = c.get("/v1/calls/incoming") { auth(b) }.body()
         assertEquals(ticket.callId, incoming.single().callId)
-        assertEquals("Asha", incoming.single().callerName)
+        assertEquals("Arjun", incoming.single().callerName)
 
         assertEquals(HttpStatusCode.OK, c.post("/v1/calls/${ticket.callId}/accept") { auth(b) }.status)
         now += 70_000 // 70 seconds connected = 2 started minutes at 2 chips
@@ -75,7 +77,7 @@ class ApiTest {
         assertEquals(70, receipt.connectedSeconds) // server time, not the 5 seconds the app claimed
         assertEquals(4, receipt.chipsCharged)
         assertEquals(6, c.balance(a))
-        assertEquals(10, c.balance(b))
+        assertEquals(0, c.balance(b)) // listeners get no welcome chips and are never charged
 
         // Ending again is harmless.
         c.post("/v1/calls/${ticket.callId}/end") { auth(a) }
@@ -92,15 +94,15 @@ class ApiTest {
     fun `purchase credits once per token`() = run { c ->
         val (_, a) = c.signUp("9876543212", "Chitra")
         repeat(2) { c.post("/v1/wallet/purchases/play") { auth(a); json(PlayPurchaseRequest("chips_200", "tok-1", "GPA.1")) } }
-        assertEquals(45, c.balance(a))
+        assertEquals(250, c.balance(a)) // 10 welcome + ₹200 -> 240 chips (20% bonus)
         val n: PageDto<AppNotification> = c.get("/v1/notifications") { auth(a) }.body()
         assertTrue(n.items.any { it.title == "Chips added" })
     }
 
     @Test
     fun `blocking hides both ways and stops calls`() = run { c ->
-        val (_, a) = c.signUp("9876543213", "Deepa")
-        val (bId, b) = c.signUp("9876543214", "Esha")
+        val (_, a) = c.signUp("9876543213", "Dev")
+        val (bId, b) = c.signUp("9876543214", "Esha", gender = "FEMALE")
         c.put("/v1/blocks/$bId") { auth(a) }
         assertTrue(c.get("/v1/profiles") { auth(a) }.body<PageDto<Profile>>().items.isEmpty())
         assertTrue(c.get("/v1/profiles") { auth(b) }.body<PageDto<Profile>>().items.isEmpty())
@@ -128,8 +130,8 @@ class ApiTest {
 
     @Test
     fun `missed call and admin suspend`() = run { c ->
-        val (_, a) = c.signUp("9876543217", "Farah")
-        val (bId, b) = c.signUp("9876543218", "Gita")
+        val (_, a) = c.signUp("9876543217", "Farhan")
+        val (bId, b) = c.signUp("9876543218", "Gita", gender = "FEMALE")
         c.post("/v1/calls") { auth(a); json(StartCallRequest(bId)) }
         now += 50_000
         c.get("/v1/me") { auth(a) }
@@ -142,6 +144,27 @@ class ApiTest {
         assertEquals(HttpStatusCode.NoContent, adm.status)
         assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/me") { auth(b) }.status)
         assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/admin/stats") { header("X-Admin-Token", "wrong") }.status)
+    }
+
+    @Test
+    fun `roles - speakers see and call only listeners, listeners can't call, gender is locked`() = run { c ->
+        val (_, man) = c.signUp("9876543220", "Hari")
+        val (otherManId, _) = c.signUp("9876543221", "Ishaan")
+        val (womanId, woman) = c.signUp("9876543222", "Jaya", gender = "FEMALE", rate = 5)
+
+        val seen = c.get("/v1/profiles") { auth(man) }.body<PageDto<Profile>>().items.map { it.id }
+        assertEquals(listOf(womanId), seen)
+        assertTrue(c.get("/v1/profiles") { auth(woman) }.body<PageDto<Profile>>().items.isEmpty())
+
+        assertEquals(HttpStatusCode.Forbidden, c.post("/v1/calls") { auth(man); json(StartCallRequest(otherManId)) }.status)
+        assertEquals(HttpStatusCode.Forbidden, c.post("/v1/calls") { auth(woman); json(StartCallRequest(otherManId)) }.status)
+
+        assertEquals(HttpStatusCode.Forbidden, c.put("/v1/me/role") { auth(woman); json(RoleRequest("MALE")) }.status)
+        assertEquals(HttpStatusCode.Forbidden, c.put("/v1/me/rate") { auth(man); json(RateRequest(4)) }.status)
+        assertEquals(HttpStatusCode.BadRequest, c.put("/v1/me/rate") { auth(woman); json(RateRequest(0)) }.status)
+        val me: MyProfile = c.put("/v1/me/rate") { auth(woman); json(RateRequest(4)) }.body()
+        assertEquals(4, me.ratePerMinuteChips)
+        assertEquals("FEMALE", me.gender?.name)
     }
 
     @Test

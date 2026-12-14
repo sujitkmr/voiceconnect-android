@@ -34,6 +34,22 @@ private val LightColors = lightColorScheme(
     outline = VcColors.CardBorder,
     outlineVariant = VcColors.CardBorder,
     error = VcColors.Danger,
+    // Material's default grey-lilac surfaces (dialogs, date picker, menus, sheets) replaced with the brand's.
+    surfaceTint = VcColors.Primary,
+    surfaceBright = VcColors.Card,
+    surfaceDim = VcColors.LavenderStrong,
+    surfaceContainerLowest = VcColors.Card,
+    surfaceContainerLow = VcColors.Card,
+    surfaceContainer = VcColors.Card,
+    surfaceContainerHigh = VcColors.Card,
+    surfaceContainerHighest = VcColors.Lavender,
+    secondaryContainer = VcColors.Lavender,
+    onSecondaryContainer = VcColors.PrimaryDark,
+    tertiaryContainer = VcColors.GoldLight,
+    onTertiaryContainer = VcColors.PrimaryDark,
+    inverseSurface = VcColors.PrimaryDark,
+    inverseOnSurface = androidx.compose.ui.graphics.Color.White,
+    inversePrimary = VcColors.GoldLight,
 )
 
 @OptIn(ExperimentalTextApi::class)

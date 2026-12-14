@@ -14,7 +14,7 @@
 ### App configuration
 - [ ] Set real URLs and support email in `app/build.gradle.kts` (`PRIVACY_POLICY_URL`, `TERMS_URL`, `DELETE_ACCOUNT_URL`, `SUPPORT_EMAIL`, `API_BASE_URL`)
 - [ ] Replace `{{PLACEHOLDERS}}` in `app/src/main/assets/legal/*.md` and `docs/site/*.html`; legal review
-- [ ] Create Play in-app products `chips_100`, `chips_200`, `chips_500`, `chips_1000`, `chips_2000`, `chips_5000` with matching prices
+- [ ] Create Play in-app products `chips_100`, `chips_200`, `chips_300`, `chips_400`, `chips_500` with matching prices (chips: 110, 240, 390, 600, 750)
 - [ ] Commission the illustrated avatar set and app icon artwork (the build uses gradient initials as placeholders)
 - [ ] Release signing with Play App Signing; upload key stored outside the repo
 

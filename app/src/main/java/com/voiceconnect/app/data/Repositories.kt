@@ -3,6 +3,7 @@ package com.voiceconnect.app.data
 import android.net.Uri
 import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallRecord
+import com.voiceconnect.core.model.Gender
 import com.voiceconnect.core.model.MyProfile
 import com.voiceconnect.core.model.Page
 import com.voiceconnect.core.model.PrivacySettings
@@ -39,6 +40,10 @@ interface ProfileRepository {
     suspend fun updateAvatar(photo: Uri)
     suspend fun uploadSelfie(photo: Uri)
     suspend fun uploadIdDocument(document: Uri)
+    /** Sets gender once at sign-up (woman = listener with [ratePerMinute], man = speaker). Locked afterwards. */
+    suspend fun setRole(gender: Gender, ratePerMinute: Int?)
+    /** Listener only: change her per-minute rate. */
+    suspend fun setRate(ratePerMinute: Int)
     suspend fun privacy(): PrivacySettings
     suspend fun updatePrivacy(settings: PrivacySettings)
     /** Records acceptance of the Terms, Privacy Policy and Community Guidelines at [legalVersion]. */

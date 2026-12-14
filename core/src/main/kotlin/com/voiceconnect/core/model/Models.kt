@@ -22,6 +22,20 @@ enum class Language(val code: String, val displayName: String, val nativeLabel: 
 
 val INTERESTS = listOf("Music", "Travel", "Movies", "Books", "Fitness", "Gaming", "Cooking", "Art", "Cricket", "Tech")
 
+/**
+ * Chosen once at sign-up and locked afterwards. It decides the user's role:
+ * women are listeners (they set a per-minute rate and receive calls), men are speakers
+ * (they buy chips and call listeners).
+ */
+enum class Gender(val label: String) {
+    FEMALE("Woman"),
+    MALE("Man");
+
+    val role: UserRole get() = if (this == FEMALE) UserRole.LISTENER else UserRole.SPEAKER
+}
+
+enum class UserRole { LISTENER, SPEAKER }
+
 enum class VerificationStatus { NOT_STARTED, PENDING, VERIFIED, REJECTED }
 
 enum class AccountStatus { ONBOARDING, UNDER_REVIEW, ACTIVE, SUSPENDED, PENDING_DELETION }
@@ -42,6 +56,7 @@ data class Profile(
     val isVerified: Boolean = false,
     val ratePerMinuteChips: Int = 0,
     val isFavorite: Boolean = false,
+    val gender: Gender? = null,
 )
 
 @Serializable
@@ -62,7 +77,13 @@ data class MyProfile(
     val selfieStatus: VerificationStatus,
     val idStatus: VerificationStatus,
     val status: AccountStatus,
-)
+    /** Null until chosen at sign-up; can't be changed afterwards. */
+    val gender: Gender? = null,
+    /** Listener's own per-minute rate in chips. Unused for speakers. */
+    val ratePerMinuteChips: Int = 0,
+) {
+    val role: UserRole? get() = gender?.role
+}
 
 @Serializable
 data class PrivacySettings(

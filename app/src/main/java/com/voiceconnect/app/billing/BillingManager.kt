@@ -21,6 +21,7 @@ import com.android.billingclient.api.queryPurchasesAsync
 import com.voiceconnect.app.BuildConfig
 import com.voiceconnect.app.data.AppException
 import com.voiceconnect.app.data.WalletRepository
+import com.voiceconnect.core.payment.RechargeBonus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -158,6 +159,24 @@ class BillingManager(
             .build()
         val result = client.launchBillingFlow(activity, flow)
         if (result.responseCode != BillingResponseCode.OK) events.send(BillingEvent.Failed(messageFor(result)))
+    }
+
+    /**
+     * Custom recharge amount (₹101 and up). Google Play only sells fixed products, so a custom amount needs the
+     * UPI (alternative billing) checkout. The demo build simulates it; the live build says so until UPI is switched on.
+     */
+    suspend fun purchaseCustom(rupees: Int) {
+        RechargeBonus.customAmountError(rupees.toString())?.let { events.send(BillingEvent.Failed(it)); return }
+        if (BuildConfig.DEMO_BACKEND) {
+            try {
+                val balance = wallet.verifyPlayPurchase(RechargeBonus.customProductId(rupees), "demo-${java.util.UUID.randomUUID()}", null)
+                events.send(BillingEvent.Credited(balance))
+            } catch (e: AppException) {
+                events.send(BillingEvent.Failed(e.userMessage))
+            }
+            return
+        }
+        events.send(BillingEvent.Failed("Custom amounts open once UPI payments are switched on. Please pick a pack for now."))
     }
 
     /** Re-verifies purchases that were paid but not yet consumed (app killed, network lost). */

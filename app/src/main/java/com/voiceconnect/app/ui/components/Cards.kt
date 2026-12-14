@@ -204,7 +204,14 @@ fun SettingRow(
             checked != null -> Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(checkedTrackColor = VcColors.Primary),
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = VcColors.Primary,
+                    checkedThumbColor = Color.White,
+                    checkedBorderColor = VcColors.Primary,
+                    uncheckedTrackColor = VcColors.Lavender,
+                    uncheckedThumbColor = Color(0xFF9A82C7),
+                    uncheckedBorderColor = Color(0xFF9A82C7),
+                ),
             )
             trailingText != null -> Text(trailingText, style = MaterialTheme.typography.labelMedium, color = VcColors.Primary)
             onClick != null -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = VcColors.TextSecondary)

@@ -2,6 +2,7 @@
 
 ## Buying chips
 - Chip packs are sold through Google Play. Where Google Play's user choice billing is available in India, you may also see an option to pay with UPI through {{ALT_PAYMENT_PROVIDER}}. The price is shown before you pay
+- Every recharge adds extra talk time: up to ₹100 +10%, ₹101–199 +15%, ₹200–299 +20%, ₹300–399 +30%, ₹400 and above +50%. Bonus chips are included in the total shown before you pay.
 - Bonus chips shown on a pack are included in its total. Promotions show their end date, and the extra chips are added automatically
 - Chips are added once the payment is confirmed. If a payment is pending, chips are added when it completes
 

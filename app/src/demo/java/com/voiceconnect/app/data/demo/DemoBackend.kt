@@ -28,6 +28,9 @@ import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallDirection
 import com.voiceconnect.core.model.CallOutcome
 import com.voiceconnect.core.model.CallRecord
+import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.domain.ListenerRate
+import com.voiceconnect.core.payment.RechargeBonus
 import com.voiceconnect.core.model.MyProfile
 import com.voiceconnect.core.model.Page
 import com.voiceconnect.core.model.PrivacySettings
@@ -57,7 +60,10 @@ import java.util.UUID
  *
  * Demo sign-in: any valid Indian mobile number, code 123456.
  */
-class DemoBackend : Backend {
+class DemoBackend(
+    /** The demo keeps accounts in memory only; after an app restart the saved login points at nobody. */
+    private val onUnauthorized: () -> Unit = {},
+) : Backend {
 
     private val mutex = Mutex()
     private val ledger = ChipLedger()
@@ -152,6 +158,7 @@ class DemoBackend : Backend {
     }
 
     override suspend fun refresh() {
+        if (_me.value == null) { onUnauthorized(); return }
         _balance.value = ledger.balance
     }
 
@@ -189,6 +196,22 @@ class DemoBackend : Backend {
         update { it.copy(idStatus = VerificationStatus.PENDING) }
     }
 
+    override suspend fun setRole(gender: Gender, ratePerMinute: Int?) {
+        net()
+        val current = _me.value?.gender
+        if (current != null && current != gender) throw AppException("Gender can't be changed after sign-up.")
+        val rate = if (gender == Gender.FEMALE) (ratePerMinute ?: ListenerRate.DEFAULT) else 0
+        if (gender == Gender.FEMALE) ListenerRate.error(rate)?.let { throw AppException(it) }
+        update { it.copy(gender = gender, ratePerMinuteChips = rate) }
+    }
+
+    override suspend fun setRate(ratePerMinute: Int) {
+        net()
+        if (_me.value?.gender != Gender.FEMALE) throw AppException("Only listeners set a rate.")
+        ListenerRate.error(ratePerMinute)?.let { throw AppException(it) }
+        update { it.copy(ratePerMinuteChips = ratePerMinute) }
+    }
+
     override suspend fun privacy(): PrivacySettings = privacy
 
     override suspend fun updatePrivacy(settings: PrivacySettings) {
@@ -201,7 +224,8 @@ class DemoBackend : Backend {
         update { it.copy(status = AccountStatus.UNDER_REVIEW) }
         // In the demo the review completes straight away so every screen can be tried.
         update { it.copy(status = AccountStatus.ACTIVE) }
-        if (demoIncomingAt == null) demoIncomingAt = now + 25_000
+        // Listeners get one demo call from a speaker shortly after sign-up, so the incoming-call screen can be tried.
+        if (demoIncomingAt == null && _me.value?.gender == Gender.FEMALE) demoIncomingAt = now + 25_000
     }
 
     override suspend fun requestAccountDeletion(): DeletionReceipt {
@@ -227,7 +251,10 @@ class DemoBackend : Backend {
     override suspend fun page(query: DiscoveryQuery, key: String?, pageSize: Int): Page<Profile> {
         net()
         val q = query.search.trim().lowercase()
+        // Speakers (men) see listeners (women). Listeners don't browse: they receive calls.
+        if (_me.value?.gender != Gender.MALE) return Page(emptyList(), null)
         val all = profiles.values
+            .filter { it.gender == Gender.FEMALE }
             .filter { it.id !in blocked }
             .filter { !query.favouritesOnly || it.id in favourites }
             .filter { !query.onlineOnly || it.isOnline }
@@ -260,12 +287,20 @@ class DemoBackend : Backend {
 
     override suspend fun verifyPlayPurchase(productId: String, purchaseToken: String, orderId: String?): Int = mutex.withLock {
         net()
-        val offer = offers().firstOrNull { it.pack.productId == productId } ?: throw AppException("Unknown product.")
-        val result = ledger.creditPurchase(purchaseToken, offer.pack.chips, offer.promoChips, now)
+        val custom = RechargeBonus.rupeesFromCustomProductId(productId)
+        val (chips, promo, paise) = if (custom != null) {
+            RechargeBonus.customAmountError(custom.toString())?.let { throw AppException(it) }
+            Triple(RechargeBonus.totalChips(custom), 0, custom * RechargeBonus.PAISE_PER_CHIP)
+        } else {
+            val offer = offers().firstOrNull { it.pack.productId == productId } ?: throw AppException("Unknown product.")
+            Triple(offer.pack.chips, offer.promoChips, offer.pack.pricePaise)
+        }
+        val total = chips + promo
+        val result = ledger.creditPurchase(purchaseToken, chips, promo, now)
         if (result is ChipLedger.Result.Applied) {
             txns += WalletTransaction(
-                UUID.randomUUID().toString(), TransactionType.PURCHASE, offer.totalChips, offer.pack.pricePaise,
-                TransactionStatus.COMPLETED, now, orderId ?: purchaseToken.take(12), "Bought ${offer.totalChips} chips",
+                UUID.randomUUID().toString(), TransactionType.PURCHASE, total, paise,
+                TransactionStatus.COMPLETED, now, orderId ?: purchaseToken.take(12), "Recharged ${com.voiceconnect.core.payment.formatRupees(paise)}: $total chips",
             )
         }
         _balance.value = ledger.balance
@@ -287,7 +322,9 @@ class DemoBackend : Backend {
 
     override suspend fun startCall(peerId: String): CallTicket = mutex.withLock {
         net()
+        if (_me.value?.gender != Gender.MALE) throw AppException("Listeners receive calls; only speakers can place them.")
         val peer = profiles[peerId] ?: throw AppException("This profile is no longer available.")
+        if (peer.gender != Gender.FEMALE) throw AppException("You can only call listeners.")
         if (peerId in blocked) throw AppException("You have blocked this person.")
         if (!peer.isOnline) throw AppException("${peer.displayName} is offline right now.")
         val meter = CallMeter(peer.ratePerMinuteChips)
@@ -301,7 +338,7 @@ class DemoBackend : Backend {
     override suspend fun incoming(): List<IncomingCall> {
         val at = demoIncomingAt ?: return emptyList()
         if (demoIncomingDone || now < at || now > at + 45_000 || activeCalls.isNotEmpty()) return emptyList()
-        val p = profiles.getValue("p1")
+        val p = profiles.getValue(DEMO_CALLER_ID)
         return listOf(IncomingCall(DEMO_INCOMING_ID, p.id, p.displayName, p.avatarUrl, p.city, at))
     }
 
@@ -309,7 +346,7 @@ class DemoBackend : Backend {
         net()
         if (callId != DEMO_INCOMING_ID || demoIncomingDone) throw AppException("This call has ended.")
         demoIncomingDone = true
-        val peer = profiles.getValue("p1")
+        val peer = profiles.getValue(DEMO_CALLER_ID)
         val ticket = CallTicket(callId, peer.id, peer.ratePerMinuteChips, ledger.balance, 10, "demo")
         activeCalls[callId] = ticket
         incomingIds += callId
@@ -319,7 +356,7 @@ class DemoBackend : Backend {
 
     override suspend fun decline(callId: String) {
         demoIncomingDone = true
-        val peer = profiles.getValue("p1")
+        val peer = profiles.getValue(DEMO_CALLER_ID)
         calls += CallRecord(callId, peer.id, peer.displayName, peer.avatarUrl, CallDirection.INCOMING, now, 0, 0, CallOutcome.DECLINED)
     }
 
@@ -401,5 +438,7 @@ class DemoBackend : Backend {
     companion object {
         const val DEMO_OTP = "123456"
         private const val DEMO_INCOMING_ID = "demo-incoming-1"
+        /** Arjun, a speaker, rings a listener in the demo. */
+        private const val DEMO_CALLER_ID = "p2"
     }
 }
