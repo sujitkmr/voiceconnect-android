@@ -32,6 +32,8 @@ object VcColors {
 
     val headerBrush = Brush.linearGradient(listOf(HeaderStart, HeaderEnd))
     val buttonBrush = Brush.horizontalGradient(listOf(Color(0xFF5B2AA6), PrimaryDark))
+    /** Disabled buttons stay purple (lighter), never grey, so the screen keeps the brand look. */
+    val buttonDisabledBrush = Brush.horizontalGradient(listOf(Color(0xFFB7A2DC), Color(0xFF9A82C7)))
     val callBrush = Brush.verticalGradient(listOf(CallTop, CallBottom))
     val goldBrush = Brush.linearGradient(listOf(GoldLight, Gold, GoldDeep))
     val softBrush = Brush.verticalGradient(listOf(Color(0xFFF3ECFF), Background))

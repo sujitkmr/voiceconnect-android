@@ -2,6 +2,12 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v1.3.1 (2026-12-14)
+- Logo on start-up screen now on purple (was white on white)
+- Disabled buttons (Send code, Verify) stay light purple, not grey
+- Phone "dark mode for all apps" can no longer turn colours grey/white
+- Dialogs, date picker and switches use the purple theme
+
 ## v1.3.0 (2026-12-14)
 - Woman/man chosen at sign-up, locked after
 - Women = listeners: receive calls, set own rate (1-20 chips/min)
