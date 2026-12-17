@@ -337,7 +337,7 @@ class ApiTest {
     fun `chips from a purchase Google refunded are taken back`() = run { c ->
         val (_, a) = c.signUp("9876543243", "Waseem")
         c.post("/v1/wallet/purchases/play") { auth(a); json(PlayPurchaseRequest("chips_100", "tok-void", "GPA.9")) }
-        assertEquals(120, c.balance(a))
+        assertEquals(110, c.balance(a)) // 10 welcome + ₹100 (no bonus)
         voided += PlayVerifier.Voided("tok-void", "GPA.9", now)
         assertEquals(1, services.reverseVoidedPurchases(force = true))
         assertEquals(0, services.reverseVoidedPurchases(force = true)) // only once
