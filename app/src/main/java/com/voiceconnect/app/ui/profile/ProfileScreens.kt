@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -91,6 +92,7 @@ fun MyProfileScreen(
     onLegal: (LegalDoc) -> Unit,
     onDelete: () -> Unit,
     onLoggedOut: () -> Unit,
+    onVoiceTest: () -> Unit = {},
 ) {
     val container = appContainer()
     val me by container.profile.me.collectAsStateWithLifecycle()
@@ -156,6 +158,9 @@ fun MyProfileScreen(
                     },
                     onClick = onVerify,
                 )
+                if (BuildConfig.AGORA_TEST_APP_ID.isNotBlank()) {
+                    SettingRow(Icons.Outlined.Phone, "Voice test", subtitle = "Test a real call between two phones", onClick = onVoiceTest)
+                }
                 SettingRow(Icons.AutoMirrored.Outlined.HelpOutline, "Help and support", subtitle = "Common questions and contact", onClick = onHelp)
                 SettingRow(Icons.Outlined.Lock, "Privacy and calls", subtitle = "Who can call me, online status, notifications", onClick = onPrivacy)
                 SettingRow(Icons.Outlined.Policy, "Privacy Policy", onClick = { onLegal(LegalDoc.PRIVACY) })

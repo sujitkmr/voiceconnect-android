@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable object AboutYouRoute
 
 @Serializable object HomeRoute
+@Serializable object VoiceTestRoute
 @Serializable object CallsRoute
 @Serializable object WalletRoute
 @Serializable object EarningsRoute

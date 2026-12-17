@@ -2,6 +2,10 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v1.4.1 (2026-12-17)
+- Test APK: Profile > Voice test. Two phones join the same room name and talk for real over Agora, no server needed
+- Optional temporary-token field for Agora projects that need one
+
 ## v1.4.0 (2026-12-17)
 - Anyone picks listener or caller at sign-up (not tied to gender)
 - Listeners earn ₹0.40 per chip; Earnings tab, withdraw to UPI (ID + PAN needed)

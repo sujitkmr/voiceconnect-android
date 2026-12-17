@@ -341,8 +341,10 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
             onLegal = { nav.navigate(LegalRoute(it.name)) },
             onDelete = { nav.navigate(DeleteAccountRoute) },
             onLoggedOut = toWelcome,
+            onVoiceTest = { nav.navigate(VoiceTestRoute) },
         )
     }
+    composable<VoiceTestRoute> { com.voiceconnect.app.ui.voicetest.VoiceTestScreen(onBack = { nav.popBackStack() }) }
     composable<EditProfileRoute> { EditProfileScreen(snackbar, onBack = { nav.popBackStack() }) }
     composable<VerifyRoute> {
         val s by onboarding.state.collectAsStateWithLifecycle()

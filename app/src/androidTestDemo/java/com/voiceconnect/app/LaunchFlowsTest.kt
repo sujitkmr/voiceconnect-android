@@ -136,6 +136,12 @@ class LaunchFlowsTest {
         // Log out.
         tapText("Home")
         compose.onNodeWithContentDescription("Your profile").performClick()
+        // Test-only voice room screen opens from Profile.
+        waitText("Voice test")
+        tapText("Voice test")
+        waitText("Join room")
+        shot("voice-test")
+        compose.onNodeWithContentDescription("Back").performClick()
         waitText("Log out")
         tapText("Log out")
         compose.onAllNodesWithText("Log out").onLast().performClick()

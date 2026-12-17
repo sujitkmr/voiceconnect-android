@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // Google Play requires new apps and updates to target API 36 (Android 16) from 31 Aug 2026.
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.4.0"
+        versionCode = 9
+        versionName = "1.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
@@ -44,11 +44,17 @@ android {
             buildConfigField("boolean", "DEMO_BACKEND", "true")
             buildConfigField("String", "DEMO_OTP_HINT", "\"123456\"")
             buildConfigField("String", "API_BASE_URL", "\"https://localhost.invalid/\"")
+            // Test-only Voice test screen (Profile > Voice test): two phones talk over Agora with no server.
+            // Agora App IDs aren't secret; the certificate is, and never goes in the app.
+            val agoraTestAppId = (project.findProperty("agoraTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"
+            buildConfigField("String", "AGORA_TEST_APP_ID", "\"$agoraTestAppId\"")
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
         create("prod") {
             dimension = "backend"
             buildConfigField("boolean", "DEMO_BACKEND", "false")
             buildConfigField("String", "DEMO_OTP_HINT", "\"\"")
+            buildConfigField("String", "AGORA_TEST_APP_ID", "\"\"")
             // Set with -PapiBaseUrl=https://<your-server>/v1/ (CI reads the API_BASE_URL repository variable).
             val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)?.takeIf { it.isNotBlank() } ?: "https://api.voiceconnect.example/v1/"
             buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
@@ -112,7 +118,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
-    "prodImplementation"(libs.agora.voice)
+    implementation(libs.agora.voice)
     debugImplementation(libs.okhttp.logging)
 
     testImplementation(libs.junit)
