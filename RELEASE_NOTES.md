@@ -3,7 +3,7 @@
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
 ## v1.4.2 (2026-12-17)
-- Smaller demo APK: built for 64-bit phones only (about 35 MB smaller)
+- Smaller demo APK: built for 64-bit phones only (40 MB, was 64 MB)
 
 ## v1.4.1 (2026-12-17)
 - Test APK: Profile > Voice test. Real calls between two phones over Agora, no server needed
