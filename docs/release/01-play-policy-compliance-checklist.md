@@ -1,6 +1,6 @@
 # Google Play policy compliance checklist
 
-Status as of 11 Dec 2026. "Built" means the app code implements it. "You" means an action for the developer account owner before submission. Nothing here means the app is approved; only Google's review decides that.
+Status as of 17 Dec 2026 (v1.4.0). "Built" means the app code implements it. "You" means an action for the developer account owner before submission. Nothing here means the app is approved; only Google's review decides that.
 
 | # | Requirement | Where it is handled | Status |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Status as of 11 Dec 2026. "Built" means the app code implements it. "You" means 
 | 5 | Secure handling of personal data | HTTPS only (network security config), no cleartext, backups disabled, only a revocable token on device, no contacts/location/SMS/ad ID | Built; server: encryption at rest, access logging |
 | 6 | Age restriction and verification | Neutral 18+ age gate before any data is collected; server re-checks DOB; selfie review; Target audience set to 18+ only; consider Play Age Signals API (rolling out globally late 2026) | Built; You: set Target audience 18+, use Restrict Minor Access |
 | 7 | Block and report | On every profile sheet, during calls (More menu) and on the call summary; Safety centre lists blocks and reports | Built |
-| 8 | UGC moderation | Terms accepted before profile creation; objectionable content defined in Guidelines; client-side content screen on name and About me; server moderation queue with severity SLA (`ModerationPolicy`); profile text re-reviewed after edits | Built (client); You: staff the moderation queue before launch |
+| 8 | UGC moderation | Terms accepted before profile creation; objectionable content defined in Guidelines; content screen on name and About me (app and server); reports auto-hide repeat offenders; admin panel for reports, selfies, IDs, call problems and payouts | Built; You: staff the queues daily before launch |
 | 9 | Clear terms | `assets/legal/terms.md`, accepted at onboarding with version recorded | Built; You: legal review |
 | 10 | Permissions with clear explanations | `05-permissions.md`; microphone asked only on first call with explanation; camera not requested (system camera intent); photos via Photo Picker | Built |
 | 11 | No hidden functionality | Demo backend only in the `demo` flavour; `prod` has no debug menus or remote code; call engine fails visibly until a provider is configured | Built |
@@ -20,8 +20,10 @@ Status as of 11 Dec 2026. "Built" means the app code implements it. "You" means 
 | 14 | Reviewer demo account and instructions | `09-reviewer-access.md` | You: create the reviewer account on the server and enter it in App access |
 | 15 | Target API level | `targetSdk = 36` (required for new apps since 31 Aug 2026); Play Billing Library 9.2.1 (8+ required) | Built |
 | 16 | Content rating and store declarations | `03-content-rating-guidance.md`, `10-store-listing.md` | You: complete IARC questionnaire and declarations |
-| 17 | Sexual content and compensated companionship | Paid calls must never be presented as companionship. Neutral labels ("Home", "Discover"), no gender filter, no "Find Girls", Guidelines ban sexual talk and money requests, call reports go to priority review | Built; You: keep store listing and marketing neutral |
-| 18 | Financial features / money handling | Chips are consumable in-app products via Play Billing; no rupee wallet, no withdrawals, no cash-out | Built |
+| 17 | Sexual content and compensated companionship | Since v1.4.0 roles are open to anyone: each user picks listener or caller at sign-up, not tied to gender, and gender is not collected. Callers see every verified listener; no gender filter, no "Find Girls". Neutral labels ("Home", "Calls"), Guidelines ban sexual talk, dating and money requests, call reports go to priority review, listeners need an approved selfie before they are visible | Built; You: keep store listing, screenshots and ads neutral (no photos posed as dating, no gendered targeting) |
+| 18 | Financial features / money handling | Callers: chips are consumable in-app products via Play Billing, no cash value, never withdrawn by callers. Listeners: paid for their time at a fixed ₹0.40 per chip callers spend, to their own UPI ID, after ID verification, with PAN kept for tax. The app never holds or moves money between users; payouts are sent by the company | Built; You: payout process, TDS/GST advice from a CA, terms reviewed by a lawyer |
+| 21 | Full-screen intent (incoming calls) | `USE_FULL_SCREEN_INTENT` only for incoming calls to listeners, using a CallStyle notification. Android 14+ grants it by default only to calling apps; declare VoiceConnect as a calling app in Play Console > App content > Full-screen intent | You: complete the declaration |
+| 22 | Refunds and chargebacks | Server reads Play's Voided Purchases API every 30 min and removes chips from refunded purchases; call-problem reports can be refunded by support | Built; You: grant the service account "View financial data" |
 | 19 | Foreground service declaration | `microphone` FGS only during an active call; declare in Play Console > App content > Foreground services with a video of a call | You: declare and upload video |
 | 20 | Families policy | Not designed for children; do not opt into Designed for Families | You |
 

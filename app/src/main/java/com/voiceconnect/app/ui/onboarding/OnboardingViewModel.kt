@@ -284,6 +284,6 @@ class OnboardingViewModel(
     }
 
     companion object {
-        const val LEGAL_VERSION = "2026-12-11"
+        const val LEGAL_VERSION = "2026-12-17"
     }
 }

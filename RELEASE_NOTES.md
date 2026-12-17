@@ -2,6 +2,21 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v1.4.0 (2026-12-17)
+- Anyone picks listener or caller at sign-up (not tied to gender)
+- Listeners earn ₹0.40 per chip; Earnings tab, withdraw to UPI (ID + PAN needed)
+- Phone rings for calls even when the app is closed, over the lock screen
+- Listeners go live only after selfie approval
+- Incoming call shows caller: verified, new member, past calls
+- 3 unanswered calls in an hour to the same listener: no more rings that hour
+- Rate calls 1-5 stars; ratings show on profiles
+- "Problem with this call?" on summary and history; support can refund
+- Google Play refunds take the chips back
+- Favourites get "is available" alerts
+- Slimmer header
+- Admin: funnel, payouts, call problems
+- Terms, privacy and Play docs updated
+
 ## v1.3.2 (2026-12-14)
 - Offline dot and disabled +/- rate buttons now soft purple, not grey
 

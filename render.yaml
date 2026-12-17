@@ -26,6 +26,12 @@ services:
         sync: false
       - key: FIREBASE_PROJECT_ID
         sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: PLAY_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: PAYOUT_PAISE_PER_CHIP
+        value: "40"
       - key: REVIEWER_MOBILE
         sync: false
       - key: REVIEWER_OTP

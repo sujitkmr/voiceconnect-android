@@ -7,6 +7,7 @@ data class AdminUser(
     val id: String, val name: String, val displayName: String, val mobileMasked: String, val city: String, val dob: String,
     val status: String, val hidden: Boolean, val selfieStatus: String, val idStatus: String, val rate: Int, val balance: Int,
     val bio: String, val avatarUrl: String?, val selfieId: String?, val idDocId: String?, val openReports: Int, val createdAtEpochMs: Long,
+    val role: String? = null,
 )
 
 @Serializable
@@ -168,7 +169,8 @@ fun Services.adminUsers(filter: String, q: String?): List<AdminUser> = db.tx {
             selfieId = one("SELECT id FROM media WHERE owner_id = ? AND kind = 'selfie'", u.id) { it.getString(1) },
             idDocId = one("SELECT id FROM media WHERE owner_id = ? AND kind = 'id'", u.id) { it.getString(1) },
             openReports = long("SELECT COUNT(*) FROM reports WHERE reported_id = ? AND status = 'OPEN'", u.id).toInt(),
-            createdAtEpochMs = one("SELECT created_ms FROM users WHERE id = ?", u.id) { it.getLong(1) } ?: 0,
+            createdAtEpochMs = u.createdMs,
+            role = u.role?.label,
         )
     }
 }

@@ -22,7 +22,7 @@
  <div class="stats" id="stats"></div>
  <div class="tabs">
   <button data-f="review" class="on">To review</button><button data-f="reported">Reported</button>
-  <button data-f="reports">Reports</button><button data-f="suspended">Suspended / hidden</button><button data-f="all">All users</button>
+  <button data-f="reports">Reports</button><button data-f="payouts">Payouts</button><button data-f="issues">Call problems</button><button data-f="funnel">Funnel</button><button data-f="suspended">Suspended / hidden</button><button data-f="all">All users</button>
  </div>
  <input id="q" placeholder="Search name or mobile" onkeyup="if(event.key==='Enter')load()">
  <div id="list"></div>
@@ -50,7 +50,11 @@ async function start(){
 }
 async function stats(){
   const s = await api("stats");
-  const items = [["Users", s.users], ["Active", s.active], ["Online now", s.onlineNow], ["Open reports", s.openReports], ["Verifications waiting", s.pendingSelfies], ["Calls today", s.callsToday], ["Chips sold today", s.chipsSoldToday]];
+  window.lastStats = s;
+  const rs = function(p){ return "₹" + (p / 100).toLocaleString("en-IN", {maximumFractionDigits: 2}); };
+  const items = [["Users", s.users], ["Listeners live now", s.listenersLive], ["Open reports", s.openReports], ["Verifications waiting", s.pendingSelfies],
+    ["Call problems", s.openCallIssues], ["Payouts to send", s.payoutsRequested + " · " + rs(s.payoutsRequestedPaise)], ["Calls today", s.callsToday],
+    ["Chips sold today", s.chipsSoldToday], ["Revenue 30 days", rs(s.revenuePaise30d)], ["Owed to listeners", rs(s.earningsOwedPaise)]];
   document.getElementById("stats").innerHTML = items.map(function(i){ return "<div><b>" + esc(i[1]) + "</b>" + esc(i[0]) + "</div>"; }).join("");
 }
 async function act(id, action, value){
@@ -60,11 +64,54 @@ async function act(id, action, value){
   if (action === "rate"){ value = parseInt(prompt("Chips per minute", "2")); if (isNaN(value)) return; }
   try { await api("users/" + id + "/action", {method: "POST", body: JSON.stringify({action: action, value: value, note: note})}); load(); stats(); } catch(e){ alert(e.message); }
 }
+async function payout(id, action){
+  let note = action === "paid" ? prompt("UPI reference (UTR) of the payment you sent") : prompt("Why it wasn't sent (shown to the listener)", "UPI ID not found");
+  if (note === null) return;
+  try { await api("payouts/" + id + "/" + action, {method: "POST", body: JSON.stringify({action: action, note: note})}); load(); stats(); } catch(e){ alert(e.message); }
+}
+async function issue(id, action){
+  if (action === "refund" && !confirm("Refund the chips for this call to the caller? The listener's earning for it is reversed.")) return;
+  try { await api("call-issues/" + id + "/" + action, {method: "POST"}); load(); stats(); } catch(e){ alert(e.message); }
+}
 async function resolve(id){ await api("reports/" + id + "/resolve", {method: "POST"}); load(); stats(); }
 document.querySelectorAll(".tabs button").forEach(function(b){ b.onclick = function(){ document.querySelectorAll(".tabs button").forEach(function(x){ x.classList.remove("on"); }); b.classList.add("on"); filter = b.dataset.f; load(); }; });
 async function load(){
   const list = document.getElementById("list");
   list.innerHTML = "<p class='muted'>Loading…</p>";
+  if (filter === "funnel"){
+    const s = window.lastStats || await api("stats"); const f = s.funnel;
+    const pct = function(a, b){ return b ? " (" + Math.round(100 * a / b) + "%)" : ""; };
+    const rows = [["Signed up", f.signedUp, ""], ["Finished sign-up", f.finishedSignUp, pct(f.finishedSignUp, f.signedUp)],
+      ["Callers", f.callers, ""], ["Callers with a connected call", f.callersWithCall, pct(f.callersWithCall, f.callers)],
+      ["Callers who recharged", f.callersWithPurchase, pct(f.callersWithPurchase, f.callers)], ["Recharged 2+ times", f.callersRepeatPurchase, pct(f.callersRepeatPurchase, f.callersWithPurchase)],
+      ["Listeners", f.listeners, ""], ["Listeners with selfie approved", f.listenersVerified, pct(f.listenersVerified, f.listeners)], ["Listeners who took a call", f.listenersWithCall, pct(f.listenersWithCall, f.listeners)]];
+    list.innerHTML = "<div class='card'>" + rows.map(function(r){ return "<div><b>" + esc(r[1]) + "</b> " + esc(r[0]) + "<span class='muted'>" + esc(r[2]) + "</span></div>"; }).join("") + "</div>";
+    return;
+  }
+  if (filter === "payouts"){
+    const ps = await api("payouts?status=REQUESTED");
+    list.innerHTML = ps.length ? "<p class='muted'>Send each amount by UPI from the company account, then mark it paid with the UTR.</p>" : "<p class='muted'>No withdrawals waiting.</p>";
+    ps.forEach(function(p){
+      const d = document.createElement("div"); d.className = "card";
+      d.innerHTML = "<b>₹" + esc((p.amountPaise / 100).toFixed(2)) + "</b> to <b>" + esc(p.upiId) + "</b> · " + esc(p.legalName) + " (" + esc(p.name) + ")" +
+        "<div class='muted'>PAN " + esc(p.pan) + " · asked " + new Date(p.createdAtEpochMs).toLocaleString() + "</div>" +
+        "<div class='act'><button onclick=\"payout('" + p.id + "','paid')\">Mark paid</button><button onclick=\"payout('" + p.id + "','returned')\">Couldn't send</button></div>";
+      list.appendChild(d);
+    });
+    return;
+  }
+  if (filter === "issues"){
+    const is = await api("call-issues?status=OPEN");
+    list.innerHTML = is.length ? "" : "<p class='muted'>No call problems to check.</p>";
+    is.forEach(function(c){
+      const d = document.createElement("div"); d.className = "card";
+      d.innerHTML = "<b>" + esc(c.problem) + "</b> · " + esc(c.callerName) + " called " + esc(c.listenerName) +
+        "<div class='muted'>" + Math.floor(c.connectedSeconds / 60) + " min " + (c.connectedSeconds % 60) + " s · " + c.chipsCharged + " chips" + (c.rating ? " · rated " + c.rating + "★" : "") + " · " + new Date(c.createdAtEpochMs).toLocaleString() + "</div><p>" + esc(c.note) + "</p>" +
+        "<div class='act'><button onclick=\"issue('" + c.callId + "','refund')\">Refund " + c.chipsCharged + " chips</button><button onclick=\"issue('" + c.callId + "','close')\">No refund</button></div>";
+      list.appendChild(d);
+    });
+    return;
+  }
   if (filter === "reports"){
     const rs = await api("reports?status=OPEN");
     list.innerHTML = rs.length ? "" : "<p class='muted'>No open reports.</p>";
@@ -83,7 +130,7 @@ async function load(){
   for (const u of us){
     const d = document.createElement("div"); d.className = "card";
     d.innerHTML = "<b>" + esc(u.name || "(no name yet)") + "</b> <span class='muted'>" + esc(u.mobileMasked) + " · " + esc(u.city) + " · born " + esc(u.dob) + "</span>" +
-      "<div class='muted'>Status " + esc(u.status) + (u.hidden ? " · <span class='bad'>hidden</span>" : "") + " · selfie " + esc(u.selfieStatus) + " · ID " + esc(u.idStatus) +
+      "<div class='muted'>" + esc(u.role || "No role") + " · Status " + esc(u.status) + (u.hidden ? " · <span class='bad'>hidden</span>" : "") + " · selfie " + esc(u.selfieStatus) + " · ID " + esc(u.idStatus) +
       " · " + u.rate + " chips/min · balance " + u.balance + (u.openReports ? " · <span class='bad'>" + u.openReports + " open reports</span>" : "") + "</div>" +
       "<p>" + esc(u.bio) + "</p><div class='imgs'></div>" +
       "<div class='act'>" +
