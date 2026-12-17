@@ -236,6 +236,7 @@ class ApiTest {
         assertEquals("nandini.r@okaxis", e.payoutDetails?.upiId)
         assertEquals("••••••234F", e.payoutDetails?.panMasked)
 
+        now += 1_000 // so history order doesn't depend on ids
         e = c.post("/v1/earnings/payouts") { auth(l) }.body()
         assertEquals(0, e.availablePaise)
         assertEquals(160, e.pendingPayoutPaise)
