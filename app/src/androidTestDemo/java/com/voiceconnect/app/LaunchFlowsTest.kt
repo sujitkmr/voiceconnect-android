@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,6 +104,63 @@ class LaunchFlowsTest {
         tapText("Start talking")
     }
 
+
+    private fun codeField() = compose.onAllNodes(hasSetTextAction())[0]
+    private fun tokenField() = compose.onAllNodes(hasSetTextAction())[1]
+
+    /** Voice test room: positive and negative cases. Logs the Agora outcome for the report. */
+    private fun voiceTestCases() {
+        shot("voice-test")
+        // Negative: join with no code.
+        tapText("Join room")
+        waitText("Enter the 6-digit room code")
+        // Negative: letters and spaces are dropped, five digits is still wrong.
+        codeField().performTextInput("12a 45")
+        compose.onNodeWithText("1245").assertExists()
+        tapText("Join room")
+        waitText("Room codes have 6 digits")
+        shot("voice-test-bad-code")
+        // Positive: New room makes a 6-digit code.
+        tapText("New room")
+        waitText("Share code", substring = true)
+        val code = Regex("\\d{6}").find(
+            compose.onAllNodes(hasText("Share code", substring = true))[0].fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString { it.text },
+        )!!.value
+        shot("voice-test-new-room")
+        // Negative: a made-up token. Projects with a certificate refuse it; testing-mode projects ignore it.
+        tokenField().performTextInput("not-a-real-token")
+        tapText("Join room")
+        compose.waitUntil(30_000) {
+            compose.onAllNodes(hasText("In the room", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Agora needs a token", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Couldn't connect", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        shot("voice-test-bad-token")
+        tapText("Leave")
+        waitText("Left the room.")
+        // Positive: join with the App ID alone.
+        tokenField().performTextClearance()
+        tapText("Join room")
+        compose.waitUntil(30_000) {
+            compose.onAllNodes(hasText("In the room", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Agora needs a token", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Couldn't connect", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val testingMode = compose.onAllNodes(hasText("In the room", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        android.util.Log.i("VoiceTestResult", "room=$code appIdOnly=${if (testingMode) "joined" else "token-required"}")
+        File(shots.parentFile ?: shots, "voice-result.txt").writeText(if (testingMode) "joined-with-app-id-only" else "token-required")
+        shot(if (testingMode) "voice-test-joined" else "voice-test-token-required")
+        if (testingMode) {
+            // Positive: mute, speaker and leave work while in a room.
+            tapText("Mute"); waitText("Unmute")
+            tapText("Earpiece"); waitText("Speaker")
+            shot("voice-test-controls")
+        }
+        tapText("Leave")
+        waitText("Left the room.")
+    }
+
     @Test
     fun callerAndListenerFlows() {
         // ---- Caller ----
@@ -140,7 +198,7 @@ class LaunchFlowsTest {
         waitText("Voice test")
         tapText("Voice test")
         waitText("Join room")
-        shot("voice-test")
+        voiceTestCases()
         compose.onNodeWithContentDescription("Back").performClick()
         waitText("Log out")
         tapText("Log out")

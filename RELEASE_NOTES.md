@@ -3,7 +3,8 @@
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
 ## v1.4.1 (2026-12-17)
-- Test APK: Profile > Voice test. Two phones join the same room name and talk for real over Agora, no server needed
+- Test APK: Profile > Voice test. Real calls between two phones over Agora, no server needed
+- Private 6-digit room codes; each room holds 2 phones, a 3rd is muted and sent away (no cross-talk)
 - Optional temporary-token field for Agora projects that need one
 
 ## v1.4.0 (2026-12-17)
