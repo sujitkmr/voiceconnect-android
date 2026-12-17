@@ -29,6 +29,8 @@ import androidx.test.rule.GrantPermissionRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -46,10 +48,23 @@ class LaunchFlowsTest {
 
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(permissions).around(compose)
+    // Takes a screenshot of whatever is on screen when a step fails, while the activity is still alive.
+    private val onFail = object : TestWatcher() {
+        override fun failed(e: Throwable?, description: Description?) {
+            runCatching { shot("FAILED-${description?.methodName}") }
+        }
+    }
 
-    private val shots = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "shots").apply { mkdirs() }
-    private var shotNo = 0
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(permissions).around(compose).around(onFail)
+
+    // AGP pulls this folder to app/build/outputs/connected_android_test_additional_output before uninstalling.
+    private val shots = File(
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            ?: InstrumentationRegistry.getInstrumentation().targetContext.filesDir.path,
+        "shots"
+    ).apply { mkdirs() }
+
+    companion object { private var shotNo = 0 }
 
     private fun shot(name: String) {
         compose.waitForIdle()

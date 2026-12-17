@@ -64,7 +64,7 @@ jobs:
           cp app/build/outputs/apk/prod/debug/*.apk "$LIVE"
           if [ "${{ github.event_name }}" = "push" ]; then TAG="build-${{ github.run_number }}"; else TAG="pr${{ github.event.pull_request.number }}-build-${{ github.run_number }}"; fi
           gh release create "$TAG" "$DEMO" "$LIVE" \
-            --target "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --target "${{ github.event.pull_request.base.sha || github.sha }}" \
             --title "VC v$V ($TAG)" \
             --notes "Demo APK: sample data, login code 123456. Live APK: talks to the server at '${{ vars.API_BASE_URL }}'." --prerelease
 
@@ -97,17 +97,21 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             ./gradlew :app:connectedDemoDebugAndroidTest || echo "E2E_FAILED=1" >> "$GITHUB_ENV"
-            adb exec-out run-as com.voiceconnect.app.demo tar c files/shots > shots.tar || true
+      - name: Show test failures
+        if: always()
+        run: |
+          find app/build/outputs/androidTest-results -name '*.xml' -exec grep -A40 '<failure' {} \; | head -200 || true
       - name: Publish screenshots and report
         if: always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out && (tar xf shots.tar -C out || true)
+          mkdir -p out && (find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} out/ \; || true)
+          ls out
           (cd out && zip -qr ../e2e-screenshots.zip . ) || true
           (cd app/build/reports/androidTests/connected && zip -qr ../../../../../e2e-report.zip . ) || true
           TAG="e2e-${{ github.event.pull_request.number || 'main' }}-${{ github.run_number }}"
-          gh release create "$TAG" e2e-screenshots.zip e2e-report.zip --target "${{ github.event.pull_request.head.sha || github.sha }}" \
+          gh release create "$TAG" e2e-*.zip --target "${{ github.event.pull_request.base.sha || github.sha }}" \
             --title "E2E ${TAG}" --notes "Emulator run of the demo flows. Failed: ${E2E_FAILED:-0}" --prerelease || true
       - name: Fail if flows failed
         run: test -z "$E2E_FAILED"
