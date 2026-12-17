@@ -2,6 +2,21 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v1.5.0 (2026-12-17)
+- Simple caller journey, modelled on the shared screenshots
+- Login: one screen, +91 number, Get OTP; Google number picker fills it in one tap
+- Home: ₹ balance with + at the top, Random Call, tabs (All, Star, Relationship, Marriage, Confidence...)
+- Listener cards: Online / Busy / Offline, ₹/min, rating, languages, Call Now (straight to the call)
+- Bottom bar for callers: Home and Recents only
+- Recents: calls by date, live status, call button active only when online, "Online" filter
+- Wallet: My Balance ₹, amounts ₹50 to ₹2,000, Add Balance; Transactions with Txn ID copy and Help
+- Balance shown in ₹ everywhere (₹1 = 1 chip), so recharges and call charges are visible right away
+- Ringing tone while a call connects, short beep when answered
+- No extra talk time on any recharge
+- Demo starts with ₹100
+- Removed: emergency call section, Payments and Refunds policy page links
+- Wallet and Safety now open from Profile
+
 ## v1.4.2 (2026-12-17)
 - Smaller demo APK: built for 64-bit phones only (40 MB, was 64 MB)
 

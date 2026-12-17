@@ -116,8 +116,8 @@ fun PreCallSheet(
             Spacer(Modifier.height(10.dp))
             Text("Call ${profile.displayName}?", style = MaterialTheme.typography.titleLarge, color = VcColors.TextPrimary)
             Spacer(Modifier.height(16.dp))
-            CostLine("Rate", if (profile.ratePerMinuteChips == 0) "Free" else "${profile.ratePerMinuteChips} chips per minute")
-            CostLine("Your balance", "$balance chips")
+            CostLine("Rate", if (profile.ratePerMinuteChips == 0) "Free" else "₹${profile.ratePerMinuteChips} per minute")
+            CostLine("Your balance", "₹$balance")
             CostLine("Talk time available", if (minutes == null) "Unlimited" else "$minutes min")
             Spacer(Modifier.height(10.dp))
             if (meter.canStart(balance) && meter.balanceIsLowForCall(balance)) {
@@ -131,19 +131,19 @@ fun PreCallSheet(
             InfoStrip(
                 Icons.Outlined.Info,
                 "Charging starts only when ${profile.displayName} answers, by the whole minute (never per second). " +
-                    "We warn you when 2 minutes are left, and the call ends when your chips run out.",
+                    "We warn you when 2 minutes are left, and the call ends when your balance runs out.",
             )
             Spacer(Modifier.height(16.dp))
             if (meter.canStart(balance)) {
                 PrimaryButton("Start call", onStart, icon = Icons.Filled.Call)
             } else {
                 Text(
-                    "You need at least ${profile.ratePerMinuteChips} chips for this call.",
+                    "You need at least ₹${profile.ratePerMinuteChips} for this call.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = VcColors.Danger,
                 )
                 Spacer(Modifier.height(10.dp))
-                PrimaryButton("Buy chips", onBuyChips)
+                PrimaryButton("Add balance", onBuyChips)
             }
             TextLinkButton("Not now", onDismiss)
             Spacer(Modifier.height(8.dp))

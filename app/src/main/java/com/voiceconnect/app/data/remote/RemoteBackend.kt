@@ -156,7 +156,11 @@ class RemoteBackend(
     // Discovery
     override suspend fun page(query: DiscoveryQuery, key: String?, pageSize: Int): Page<Profile> = call {
         val dto = api.profiles(query.search.ifBlank { null }, query.language, query.favouritesOnly, query.onlineOnly, key, pageSize)
-        Page(dto.items, dto.nextCursor)
+        // Category and Star filters are applied here until the server supports them.
+        val items = dto.items
+            .filter { query.category == null || it.category == query.category }
+            .filter { !query.starOnly || it.isStar }
+        Page(items, dto.nextCursor)
     }
     override suspend fun profile(id: String): Profile = call { api.profile(id) }
     override suspend fun setFavourite(id: String, favourite: Boolean) = call { if (favourite) api.favourite(id) else api.unfavourite(id) }

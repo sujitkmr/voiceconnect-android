@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object VoiceTestRoute
 @Serializable object CallsRoute
+@Serializable object RecentsRoute
 @Serializable object WalletRoute
 @Serializable object EarningsRoute
 @Serializable object SafetyRoute

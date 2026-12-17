@@ -146,12 +146,12 @@ fun RatePill(chipsPerMinute: Int) {
             .clip(CircleShape)
             .background(VcColors.Lavender)
             .padding(horizontal = 10.dp, vertical = 4.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "$chipsPerMinute chips per minute" },
+            .semantics(mergeDescendants = true) { contentDescription = "₹$chipsPerMinute per minute" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoinDot(14.dp)
         Spacer(Modifier.width(4.dp))
-        Text("$chipsPerMinute/min", style = MaterialTheme.typography.labelLarge, color = VcColors.TextPrimary)
+        Text("₹$chipsPerMinute/min", style = MaterialTheme.typography.labelLarge, color = VcColors.TextPrimary)
     }
 }
 

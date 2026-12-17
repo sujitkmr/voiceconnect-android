@@ -92,7 +92,7 @@ fun CallHistoryScreen(onOpenProfile: (String) -> Unit, snackbar: androidx.compos
                         Column(horizontalAlignment = Alignment.End) {
                             Text("%d:%02d".format(c.durationSeconds / 60, c.durationSeconds % 60), style = MaterialTheme.typography.titleSmall, color = VcColors.TextPrimary)
                             if (c.direction == CallDirection.OUTGOING) {
-                                Text("${c.chipsCharged} chips", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+                                Text("₹${c.chipsCharged}", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
                             }
                         }
                     }

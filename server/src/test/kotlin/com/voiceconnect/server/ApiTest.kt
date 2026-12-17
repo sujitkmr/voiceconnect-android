@@ -119,7 +119,7 @@ class ApiTest {
     fun `purchase credits once per token`() = run { c ->
         val (_, a) = c.signUp("9876543212", "Chitra")
         repeat(2) { c.post("/v1/wallet/purchases/play") { auth(a); json(PlayPurchaseRequest("chips_200", "tok-1", "GPA.1")) } }
-        assertEquals(250, c.balance(a)) // 10 welcome + ₹200 -> 240 chips (20% bonus)
+        assertEquals(210, c.balance(a)) // 10 welcome + ₹200 -> 200 chips (no bonus)
         val n: PageDto<AppNotification> = c.get("/v1/notifications") { auth(a) }.body()
         assertTrue(n.items.any { it.title == "Chips added" })
     }

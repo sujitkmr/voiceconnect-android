@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.LocalPhone
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.MaterialTheme
@@ -60,14 +59,14 @@ private val TIPS = listOf(
 
 /** S1 Safety centre (the reference's "Confidence" tab). */
 @Composable
-fun SafetyScreen(onBlocked: () -> Unit, onReports: () -> Unit, onLegal: (LegalDoc) -> Unit) {
+fun SafetyScreen(onBlocked: () -> Unit, onReports: () -> Unit, onLegal: (LegalDoc) -> Unit, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(VcColors.Background),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { GradientTopBar("Safety centre", onBack = null) }
+        item { GradientTopBar("Safety centre", onBack = onBack) }
         item {
             VcCard(Modifier.padding16()) {
                 Text("Staying safe on VoiceConnect", style = MaterialTheme.typography.titleMedium, color = VcColors.TextPrimary)
@@ -86,14 +85,6 @@ fun SafetyScreen(onBlocked: () -> Unit, onReports: () -> Unit, onLegal: (LegalDo
                         .putExtra(android.content.Intent.EXTRA_SUBJECT, "Safety report")
                     runCatching { context.startActivity(i) }
                 },
-                modifier = Modifier.padding16(),
-            )
-        }
-        item {
-            SettingRow(
-                Icons.Outlined.LocalPhone, "In an emergency, call 112", subtitle = "India's emergency number",
-                onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:112"))) } },
-                tint = VcColors.Danger,
                 modifier = Modifier.padding16(),
             )
         }

@@ -106,8 +106,9 @@ class DemoBackend(
 
     init {
         // Welcome credit so reviewers can place a test call without paying.
-        ledger.creditPurchase("welcome-bonus", 10, 0, now)
-        txns += WalletTransaction("t0", TransactionType.ADJUSTMENT, 10, null, TransactionStatus.COMPLETED, now, "welcome-bonus", "Welcome chips")
+        // Person's rule (v1.5.0): demo starts with ₹100.
+        ledger.creditPurchase("welcome-bonus", DEMO_WELCOME_RUPEES, 0, now)
+        txns += WalletTransaction("t0", TransactionType.ADJUSTMENT, DEMO_WELCOME_RUPEES, DEMO_WELCOME_RUPEES * 100L, TransactionStatus.COMPLETED, now, "welcome-bonus", "Welcome balance")
         _balance.value = ledger.balance
     }
 
@@ -286,11 +287,13 @@ class DemoBackend(
             .filter { !query.favouritesOnly || it.id in favourites }
             .filter { !query.onlineOnly || it.isOnline }
             .filter { query.language == null || query.language in it.languages }
+            .filter { query.category == null || it.category == query.category }
+            .filter { !query.starOnly || it.isStar }
             .filter {
                 q.isEmpty() || it.displayName.lowercase().contains(q) || it.city.lowercase().contains(q) ||
                     it.state.lowercase().contains(q) || it.languages.any { l -> l.contains(q) }
             }
-            .sortedWith(compareByDescending<Profile> { it.isOnline }.thenBy { it.id.drop(1).toInt() })
+            .sortedWith(compareBy<Profile> { it.presence.ordinal }.thenBy { it.id.drop(1).toInt() })
             .map { it.copy(isFavorite = it.id in favourites) }
         val start = key?.toIntOrNull() ?: 0
         val items = all.drop(start).take(pageSize)
@@ -327,7 +330,7 @@ class DemoBackend(
         if (result is ChipLedger.Result.Applied) {
             txns += WalletTransaction(
                 UUID.randomUUID().toString(), TransactionType.PURCHASE, total, paise,
-                TransactionStatus.COMPLETED, now, orderId ?: purchaseToken.take(12), "Recharged ${com.voiceconnect.core.payment.formatRupees(paise)}: $total chips",
+                TransactionStatus.COMPLETED, now, orderId ?: purchaseToken.take(12), "Recharge of ${com.voiceconnect.core.payment.formatRupees(paise)}",
             )
         }
         _balance.value = ledger.balance
@@ -354,6 +357,7 @@ class DemoBackend(
         if (peer.id in callerIds) throw AppException("You can only call listeners.")
         if (peerId in blocked) throw AppException("You have blocked this person.")
         if (!peer.isOnline) throw AppException("${peer.displayName} is offline right now.")
+        if (peer.isBusy) throw AppException("${peer.displayName} is on another call. Try again in a few minutes.")
         val meter = CallMeter(peer.ratePerMinuteChips)
         if (!meter.canStart(ledger.balance)) throw AppException("You need at least ${peer.ratePerMinuteChips} chips to start this call.")
         val ticket = CallTicket(UUID.randomUUID().toString(), peerId, peer.ratePerMinuteChips, ledger.balance, meter.graceSeconds, "demo")
@@ -412,7 +416,7 @@ class DemoBackend(
         if (charge > 0) {
             txns += WalletTransaction(
                 UUID.randomUUID().toString(), TransactionType.CALL_CHARGE, -charge, null, TransactionStatus.COMPLETED,
-                now, callId, "Call with ${peer.displayName}",
+                now, callId, "Call with ${peer.displayName} (@₹${ticket.ratePerMinuteChips}/min)",
             )
         }
         if (incoming) {
@@ -531,6 +535,7 @@ class DemoBackend(
 
     companion object {
         const val DEMO_OTP = "123456"
+        const val DEMO_WELCOME_RUPEES = 100
         /** Low in the demo so a withdrawal can be tried after one short call. */
         private const val DEMO_MIN_PAYOUT_PAISE = 100L
         private const val DEMO_INCOMING_ID = "demo-incoming-1"

@@ -116,6 +116,13 @@ fun CallScreen(peerId: String, incomingCallId: String?, onFinished: (CallReceipt
         }
     }
     LaunchedEffect(s.message) { s.message?.let { snackbar.showSnackbar(it); vm.messageShown() } }
+    // v1.5.0: the caller hears a ringing tone while the call is placed, and a short beep when it connects.
+    val placing = !s.incoming && (s.phase == CallPhase.CALLING || s.phase == CallPhase.RINGING)
+    androidx.compose.runtime.DisposableEffect(placing) {
+        val tone = if (placing) RingbackTone.start() else null
+        onDispose { tone?.release() }
+    }
+    LaunchedEffect(s.phase) { if (s.phase == CallPhase.CONNECTED && !s.incoming) RingbackTone.beep() }
     BackHandler(enabled = s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.ON_HOLD)) {
         // Back keeps the call running in the background with its notification; it doesn't hang up by accident.
         (context as? android.app.Activity)?.moveTaskToBack(true)
@@ -247,7 +254,7 @@ private fun StatusLine(s: CallUiState) {
         Text(clock(s.connectedSeconds), style = MaterialTheme.typography.headlineSmall, color = Color.White)
         if (s.ratePerMinute > 0 && s.phase in setOf(CallPhase.CONNECTED, CallPhase.ON_HOLD)) {
             Text(
-                "${s.chipsSoFar} chips so far · ${s.ratePerMinute}/min",
+                "₹${s.chipsSoFar} so far · ₹${s.ratePerMinute}/min",
                 color = Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -259,7 +266,7 @@ private fun StatusLine(s: CallUiState) {
         if (s.lowBalanceWarning) {
             Spacer(Modifier.height(10.dp))
             Text(
-                "Only ${s.minutesLeft ?: 1} min of talk time left. The call ends automatically when your chips run out.",
+                "Only ${s.minutesLeft ?: 1} min of talk time left. The call ends automatically when your balance runs out.",
                 color = Color.White,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
@@ -349,5 +356,20 @@ private fun CallFailed(message: String, onClose: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(message, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)
         PrimaryButton("Close", onClose)
+    }
+}
+
+
+/** Ringback tone through the call audio stream (the "tring tring" heard while the other phone rings). */
+private object RingbackTone {
+    fun start(): android.media.ToneGenerator? = runCatching {
+        android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 80).also { it.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE) }
+    }.getOrNull()
+
+    suspend fun beep() {
+        val g = runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70) }.getOrNull() ?: return
+        runCatching { g.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 180) }
+        kotlinx.coroutines.delay(300)
+        g.release()
     }
 }
