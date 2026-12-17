@@ -192,7 +192,7 @@ fun VoiceTestScreen(onBack: () -> Unit) {
             VcTextField(
                 code, { code = VoiceRooms.cleanInput(it); codeError = null }, "Room code",
                 leadingIcon = Icons.Outlined.MeetingRoom, readOnly = inRoom, error = codeError,
-                keyboardType = KeyboardType.NumberPad, placeholder = "6 digits", maxLength = VoiceRooms.CODE_LENGTH,
+                keyboardType = KeyboardType.Number, placeholder = "6 digits", maxLength = VoiceRooms.CODE_LENGTH,
             )
             VcTextField(token, { token = it.trim() }, "Temporary token (only if Agora asks)", leadingIcon = Icons.Outlined.Key, readOnly = inRoom, placeholder = "Leave empty in testing mode")
             status?.let {
