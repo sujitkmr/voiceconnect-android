@@ -74,8 +74,6 @@ class EarningsViewModel(private val repo: EarningsRepository) : ViewModel() {
     val state: StateFlow<EarningsUiState> = _state
     val history = cursorPager { key, size -> repo.earningsHistory(key, size) }.cachedIn(viewModelScope)
 
-    init { load() }
-
     fun load() {
         viewModelScope.launch {
             try {
@@ -134,6 +132,8 @@ fun EarningsScreen(snackbar: SnackbarHostState, onVerifyId: () -> Unit) {
     val history = vm.history.collectAsLazyPagingItems()
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     LaunchedEffect(state.message) { state.message?.let { snackbar.showSnackbar(it); vm.messageShown() } }
+    // Fresh numbers each time the tab opens (a call may have just ended).
+    LaunchedEffect(Unit) { vm.load(); history.refresh() }
 
     Column(Modifier.fillMaxSize().background(VcColors.Background)) {
         GradientTopBar("Earnings", onBack = null)
