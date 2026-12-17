@@ -135,12 +135,12 @@ fun MyProfileScreen(
                 if (p?.status == AccountStatus.SUSPENDED) {
                     InfoStrip(Icons.Outlined.Lock, "Your account is suspended after a safety review, so you can't make or receive calls. Write to ${BuildConfig.SUPPORT_EMAIL} if you think this is a mistake.")
                 }
-                me?.gender?.let { g ->
+                me?.role?.let { r ->
                     SettingRow(
                         Icons.Outlined.Person,
-                        if (g == com.voiceconnect.core.model.Gender.FEMALE) "Listener" else "Speaker",
-                        subtitle = "${g.label}, set at sign-up and can't be changed" +
-                            if (g == com.voiceconnect.core.model.Gender.FEMALE) " · ${me?.ratePerMinuteChips} chips/min" else "",
+                        r.label,
+                        subtitle = "Set at sign-up and can't be changed" +
+                            if (r == com.voiceconnect.core.model.UserRole.LISTENER) " · ${me?.ratePerMinuteChips} chips/min" else "",
                     )
                 }
                 SettingRow(Icons.Outlined.Edit, "Edit profile", subtitle = "Languages, about me, interests", onClick = onEdit)

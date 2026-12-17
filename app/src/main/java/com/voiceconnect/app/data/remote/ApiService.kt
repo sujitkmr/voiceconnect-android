@@ -74,6 +74,11 @@ interface ApiService {
     @POST("calls/{id}/accept") suspend fun acceptCall(@Path("id") id: String): CallTicket
     @POST("calls/{id}/decline") suspend fun declineCall(@Path("id") id: String)
     @POST("calls/{id}/heartbeat") suspend fun heartbeat(@Path("id") id: String): CallStatus
+    @POST("calls/{id}/feedback") suspend fun feedback(@Path("id") id: String, @Body body: CallFeedbackRequest)
+    @GET("earnings") suspend fun earnings(): com.voiceconnect.core.model.EarningsSummary
+    @GET("earnings/history") suspend fun earningsHistory(@Query("cursor") cursor: String?, @Query("limit") limit: Int): PageDto<com.voiceconnect.core.model.EarningEntry>
+    @PUT("earnings/payout-details") suspend fun savePayoutDetails(@Body body: PayoutDetailsRequest): com.voiceconnect.core.model.EarningsSummary
+    @POST("earnings/payouts") suspend fun requestPayout(): com.voiceconnect.core.model.EarningsSummary
     @GET("calls") suspend fun calls(@Query("cursor") cursor: String?, @Query("limit") limit: Int): PageDto<CallRecord>
 
     @POST("reports") suspend fun report(@Body body: ReportRequest)
@@ -92,7 +97,9 @@ interface ApiService {
 @Serializable data class VerifyOtpRequest(val requestId: String, val code: String)
 @Serializable data class BasicsRequest(val fullName: String, val dateOfBirth: String, val city: String, val state: String)
 @Serializable data class DetailsRequest(val languages: List<String>, val bio: String, val interests: List<String>)
-@Serializable data class RoleRequest(val gender: String, val ratePerMinute: Int? = null)
+@Serializable data class RoleRequest(val role: String, val ratePerMinute: Int? = null)
+@Serializable data class CallFeedbackRequest(val rating: Int? = null, val problem: String? = null, val note: String = "")
+@Serializable data class PayoutDetailsRequest(val legalName: String, val upiId: String, val pan: String)
 @Serializable data class RateRequest(val ratePerMinute: Int)
 @Serializable data class ConsentRequest(val legalVersion: String, val acceptedTerms: Boolean, val acceptedPrivacy: Boolean, val acceptedGuidelines: Boolean)
 @Serializable data class PageDto<T>(val items: List<T>, val nextCursor: String? = null)

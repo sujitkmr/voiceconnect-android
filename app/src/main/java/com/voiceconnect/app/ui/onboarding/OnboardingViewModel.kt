@@ -11,7 +11,7 @@ import com.voiceconnect.core.domain.AgeCheck
 import com.voiceconnect.core.domain.AgePolicy
 import com.voiceconnect.core.domain.Validators
 import com.voiceconnect.core.model.AccountStatus
-import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.model.UserRole
 import com.voiceconnect.core.domain.ListenerRate
 import com.voiceconnect.core.model.PrivacySettings
 import com.voiceconnect.core.model.VerificationStatus
@@ -40,8 +40,8 @@ data class OnboardingState(
     val emailRequestId: String? = null,
     val emailOtp: String = "",
     val emailVerified: Boolean = false,
-    /** Woman = listener, man = speaker. Chosen once here and locked afterwards. */
-    val gender: Gender? = null,
+    /** Listener or caller, open to anyone. Chosen once here and locked afterwards. */
+    val role: UserRole? = null,
     val ratePerMinute: Int = ListenerRate.DEFAULT,
     val fullName: String = "",
     val city: String = "",
@@ -219,7 +219,7 @@ class OnboardingViewModel(
         launchTask(onSaved) { profile.saveDetails(s.languages.toList(), s.bio, s.interests.toList()) }
     }
 
-    fun setGender(g: Gender) = _state.update { it.copy(gender = g, fieldErrors = it.fieldErrors - "gender") }
+    fun setRole(r: UserRole) = _state.update { it.copy(role = r, fieldErrors = it.fieldErrors - "role") }
     fun setRate(r: Int) = _state.update { it.copy(ratePerMinute = r.coerceIn(ListenerRate.MIN, ListenerRate.MAX)) }
 
     /**
@@ -229,7 +229,7 @@ class OnboardingViewModel(
     fun finishSignup(onDone: () -> Unit) {
         val s = _state.value
         val errors = buildMap {
-            if (s.gender == null) put("gender", "Choose woman or man")
+            if (s.role == null) put("role", "Choose listen or talk")
             Validators.nameError(s.fullName)?.let { put("name", it) }
             if (screen.screen(s.fullName).isNotEmpty()) put("name", "Use your name only, without contact details")
             if (s.dateOfBirth == null) put("dob", "Select your date of birth")
@@ -242,10 +242,10 @@ class OnboardingViewModel(
         }
         if (s.languages.isEmpty()) { _state.update { it.copy(error = "Pick at least one language you speak") }; return }
         val dob = s.dateOfBirth ?: return
-        val gender = s.gender ?: return
+        val role = s.role ?: return
         launchTask(onDone) {
             profile.saveBasics(s.fullName, dob, s.city, "", s.avatar)
-            profile.setRole(gender, if (gender == Gender.FEMALE) s.ratePerMinute else null)
+            profile.setRole(role, if (role == UserRole.LISTENER) s.ratePerMinute else null)
             profile.saveDetails(s.languages.toList(), "", emptyList())
             profile.updatePrivacy(s.privacy.copy(availableForCalls = true))
             profile.completeOnboarding(LEGAL_VERSION)

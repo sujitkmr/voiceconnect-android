@@ -37,30 +37,30 @@ import com.voiceconnect.app.ui.components.CoinDot
 import com.voiceconnect.app.ui.components.pressable
 import com.voiceconnect.app.ui.theme.VcColors
 import com.voiceconnect.core.domain.ListenerRate
-import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.model.UserRole
 
 /**
- * "I am a woman / I am a man" at sign-up. The choice decides the role (listener or speaker)
- * and is locked once saved, so the copy says so up front.
+ * "I want to listen / I want to call" at sign-up. Anyone can pick either role; it isn't tied to gender.
+ * The choice is locked once saved, so the copy says so up front.
  */
 @Composable
-fun GenderPicker(selected: Gender?, onSelect: (Gender) -> Unit, error: String? = null) {
+fun RolePicker(selected: UserRole?, onSelect: (UserRole) -> Unit, error: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GenderCard(
+            RoleCard(
                 icon = Icons.Filled.Headphones,
-                title = "I'm a woman",
-                subtitle = "Listener: receive calls and set your own rate",
-                selected = selected == Gender.FEMALE,
-                onClick = { onSelect(Gender.FEMALE) },
+                title = "I want to listen",
+                subtitle = "Take calls, set your rate and earn",
+                selected = selected == UserRole.LISTENER,
+                onClick = { onSelect(UserRole.LISTENER) },
                 modifier = Modifier.weight(1f),
             )
-            GenderCard(
+            RoleCard(
                 icon = Icons.Filled.RecordVoiceOver,
-                title = "I'm a man",
-                subtitle = "Speaker: recharge chips and call listeners",
-                selected = selected == Gender.MALE,
-                onClick = { onSelect(Gender.MALE) },
+                title = "I want to talk",
+                subtitle = "Recharge chips and call listeners",
+                selected = selected == UserRole.CALLER,
+                onClick = { onSelect(UserRole.CALLER) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -73,7 +73,7 @@ fun GenderPicker(selected: Gender?, onSelect: (Gender) -> Unit, error: String? =
 }
 
 @Composable
-private fun GenderCard(icon: ImageVector, title: String, subtitle: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun RoleCard(icon: ImageVector, title: String, subtitle: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(18.dp)
     Box(modifier) {
         Column(
@@ -120,7 +120,7 @@ fun RateStepper(rate: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifie
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("$rate chips per minute", style = MaterialTheme.typography.titleSmall, color = VcColors.TextPrimary)
-            Text("Speakers pay this while you talk", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+            Text("Callers pay this while you talk", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
         StepButton(Icons.Filled.Remove, "Lower rate", enabled = rate > ListenerRate.MIN) { onChange(rate - 1) }
         Spacer(Modifier.width(8.dp))

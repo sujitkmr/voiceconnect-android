@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.voiceconnect.app.ui.theme.VcColors
 
-private val HeaderShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+private val HeaderShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
 
 /** Home header from the references: logo, name, tagline, bell with count, profile avatar. */
 @Composable
@@ -52,30 +52,35 @@ fun HomeHeader(
             .clip(HeaderShape)
             .background(VcColors.headerBrush)
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 20.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LogoMark(size = 48.dp, tint = Color.White)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("VoiceConnect", color = Color.White, style = MaterialTheme.typography.titleLarge)
-            Text("Talk • Connect • Make Friends", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-        }
+        // Compact (v1.4.0): one line of brand, smaller logo and avatar, so content starts higher on the screen.
+        LogoMark(size = 32.dp, tint = Color.White)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "VoiceConnect",
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         IconButton(onClick = onNotifications, modifier = Modifier.semantics { contentDescription = "Notifications, $unreadCount unread" }) {
             BadgedBox(badge = { if (unreadCount > 0) Badge(containerColor = VcColors.Danger) { Text(unreadCount.coerceAtMost(9).toString()) } }) {
-                Icon(Icons.Outlined.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Outlined.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.width(4.dp))
         Box(
             Modifier
-                .size(48.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .border(2.dp, Color.White, CircleShape)
                 .clickable(onClick = onProfile)
                 .semantics { contentDescription = "Your profile" },
         ) {
-            Avatar(url = avatarUrl, name = userName, seed = userId, size = 48.dp)
+            Avatar(url = avatarUrl, name = userName, seed = userId, size = 36.dp)
         }
     }
 }
@@ -94,7 +99,7 @@ fun GradientTopBar(
             .clip(HeaderShape)
             .background(VcColors.headerBrush)
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 0.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -107,7 +112,7 @@ fun GradientTopBar(
         Text(
             title,
             color = Color.White,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

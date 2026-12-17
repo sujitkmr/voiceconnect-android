@@ -141,8 +141,8 @@ class RemoteBackend(
     override suspend fun registerPushToken(token: String) { runCatching { api.pushToken(PushTokenRequest(token)) } }
     override suspend fun uploadSelfie(photo: Uri) { _me.value = call { api.uploadSelfie(filePart("file", photo)) } }
     override suspend fun uploadIdDocument(document: Uri) { _me.value = call { api.uploadId(filePart("file", document)) } }
-    override suspend fun setRole(gender: com.voiceconnect.core.model.Gender, ratePerMinute: Int?) {
-        _me.value = call { api.setRole(RoleRequest(gender.name, ratePerMinute)) }
+    override suspend fun setRole(role: com.voiceconnect.core.model.UserRole, ratePerMinute: Int?) {
+        _me.value = call { api.setRole(RoleRequest(role.name, ratePerMinute)) }
     }
     override suspend fun setRate(ratePerMinute: Int) { _me.value = call { api.setRate(RateRequest(ratePerMinute)) } }
     override suspend fun privacy(): PrivacySettings = call { api.privacy() }
@@ -188,6 +188,16 @@ class RemoteBackend(
         api.endCall(callId, EndCallRequest(connectedSeconds)).also { _balance.value = it.balanceChips }
     }
     override suspend fun history(key: String?, pageSize: Int): Page<CallRecord> = call { api.calls(key, pageSize).let { Page(it.items, it.nextCursor) } }
+    override suspend fun feedback(callId: String, rating: Int?, problem: com.voiceconnect.core.model.CallProblem?, note: String) =
+        call { api.feedback(callId, CallFeedbackRequest(rating, problem?.name, note.take(500))) }
+
+    // Earnings
+    override suspend fun earnings() = call { api.earnings() }
+    override suspend fun earningsHistory(key: String?, pageSize: Int): Page<com.voiceconnect.core.model.EarningEntry> =
+        call { api.earningsHistory(key, pageSize).let { Page(it.items, it.nextCursor) } }
+    override suspend fun savePayoutDetails(legalName: String, upiId: String, pan: String) =
+        call { api.savePayoutDetails(PayoutDetailsRequest(legalName.trim(), upiId.trim(), pan)) }
+    override suspend fun requestPayout() = call { api.requestPayout() }
 
     // Safety
     override suspend fun report(userId: String, reason: ReportReason, note: String, callId: String?, alsoBlock: Boolean) =

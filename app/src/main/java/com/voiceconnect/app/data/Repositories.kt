@@ -3,7 +3,11 @@ package com.voiceconnect.app.data
 import android.net.Uri
 import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallRecord
-import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.model.CallProblem
+import com.voiceconnect.core.model.CallerInfo
+import com.voiceconnect.core.model.EarningEntry
+import com.voiceconnect.core.model.EarningsSummary
+import com.voiceconnect.core.model.UserRole
 import com.voiceconnect.core.model.MyProfile
 import com.voiceconnect.core.model.Page
 import com.voiceconnect.core.model.PrivacySettings
@@ -40,9 +44,9 @@ interface ProfileRepository {
     suspend fun updateAvatar(photo: Uri)
     suspend fun uploadSelfie(photo: Uri)
     suspend fun uploadIdDocument(document: Uri)
-    /** Sets gender once at sign-up (woman = listener with [ratePerMinute], man = speaker). Locked afterwards. */
-    suspend fun setRole(gender: Gender, ratePerMinute: Int?)
-    /** Listener only: change her per-minute rate. */
+    /** Sets the role once at sign-up (listener with [ratePerMinute], or caller). Anyone can pick either. Locked afterwards. */
+    suspend fun setRole(role: UserRole, ratePerMinute: Int?)
+    /** Listener only: change the per-minute rate. */
     suspend fun setRate(ratePerMinute: Int)
     suspend fun privacy(): PrivacySettings
     suspend fun updatePrivacy(settings: PrivacySettings)
@@ -107,6 +111,7 @@ data class IncomingCall(
     val callerAvatarUrl: String? = null,
     val callerCity: String = "",
     val createdAtEpochMs: Long = 0,
+    val callerInfo: CallerInfo = CallerInfo(),
 )
 
 /** The server's view of a call: RINGING, CONNECTED or ENDED (with a reason such as DECLINED or MISSED). */
@@ -126,6 +131,16 @@ interface CallRepository {
     suspend fun heartbeat(callId: String): CallStatus
     suspend fun endCall(callId: String, connectedSeconds: Int): CallReceipt
     suspend fun history(key: String?, pageSize: Int): Page<CallRecord>
+    /** Caller's 1-5 star rating and/or a problem report for an ended call. */
+    suspend fun feedback(callId: String, rating: Int?, problem: CallProblem?, note: String)
+}
+
+/** Listener earnings: ₹ per chip spent with them, withdrawn to UPI once their ID is verified. */
+interface EarningsRepository {
+    suspend fun earnings(): EarningsSummary
+    suspend fun earningsHistory(key: String?, pageSize: Int): Page<EarningEntry>
+    suspend fun savePayoutDetails(legalName: String, upiId: String, pan: String): EarningsSummary
+    suspend fun requestPayout(): EarningsSummary
 }
 
 @Serializable
@@ -148,7 +163,7 @@ interface NotificationRepository {
 /** Everything the app needs from a server. Implemented by the demo (in-memory) and prod (HTTPS) backends. */
 interface Backend :
     AuthRepository, ProfileRepository, DiscoveryRepository, WalletRepository,
-    CallRepository, SafetyRepository, NotificationRepository {
+    CallRepository, SafetyRepository, NotificationRepository, EarningsRepository {
     /** Forgets everything cached in memory for the signed-in user (profile, balance, unread count). */
     fun clearLocalState()
 }

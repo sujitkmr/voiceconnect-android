@@ -28,7 +28,13 @@ import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallDirection
 import com.voiceconnect.core.model.CallOutcome
 import com.voiceconnect.core.model.CallRecord
-import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.model.UserRole
+import com.voiceconnect.core.model.CallProblem
+import com.voiceconnect.core.model.EarningEntry
+import com.voiceconnect.core.model.EarningType
+import com.voiceconnect.core.model.EarningsSummary
+import com.voiceconnect.core.model.PayoutDetails
+import com.voiceconnect.core.domain.Payouts
 import com.voiceconnect.core.domain.ListenerRate
 import com.voiceconnect.core.payment.RechargeBonus
 import com.voiceconnect.core.model.MyProfile
@@ -72,6 +78,10 @@ class DemoBackend(
     private val now get() = System.currentTimeMillis()
 
     private val profiles = DemoData.profiles().associateBy { it.id }.toMutableMap()
+    private val callerIds = DemoData.callerIds()
+    private val earnings = mutableListOf<EarningEntry>()
+    private var payoutDetails: PayoutDetails? = null
+    private val ratings = mutableMapOf<String, Int>()
     private val favourites = mutableSetOf("p2", "p5")
     private val blocked = mutableSetOf<String>()
     private val reports = mutableListOf<ReportSummary>()
@@ -159,6 +169,7 @@ class DemoBackend(
 
     override suspend fun refresh() {
         if (_me.value == null) { onUnauthorized(); return }
+        finishDemoReviews()
         _balance.value = ledger.balance
     }
 
@@ -186,28 +197,44 @@ class DemoBackend(
         update { it.copy(languages = languages, bio = bio.trim(), interests = interests) }
     }
 
+    /** The demo "reviews" a selfie or ID about 5 seconds after upload, so the whole listener flow can be tried. */
+    private var selfieApprovedAt: Long? = null
+    private var idApprovedAt: Long? = null
+
     override suspend fun uploadSelfie(photo: Uri) {
         delay(900)
         update { it.copy(selfieStatus = VerificationStatus.PENDING) }
+        selfieApprovedAt = now + 5_000
     }
 
     override suspend fun uploadIdDocument(document: Uri) {
         delay(900)
         update { it.copy(idStatus = VerificationStatus.PENDING) }
+        idApprovedAt = now + 5_000
     }
 
-    override suspend fun setRole(gender: Gender, ratePerMinute: Int?) {
+    private fun finishDemoReviews() {
+        selfieApprovedAt?.let { if (now >= it) { update { p -> p.copy(selfieStatus = VerificationStatus.VERIFIED) }; selfieApprovedAt = null; notify("Selfie approved", "Callers can now find you.") } }
+        idApprovedAt?.let { if (now >= it) { update { p -> p.copy(idStatus = VerificationStatus.VERIFIED) }; idApprovedAt = null; notify("ID verified", "You can now withdraw your earnings.") } }
+    }
+
+    private fun notify(title: String, body: String) {
+        notifications += AppNotification(UUID.randomUUID().toString(), title, body, now, false)
+        _unread.value = notifications.count { !it.read }
+    }
+
+    override suspend fun setRole(role: UserRole, ratePerMinute: Int?) {
         net()
-        val current = _me.value?.gender
-        if (current != null && current != gender) throw AppException("Gender can't be changed after sign-up.")
-        val rate = if (gender == Gender.FEMALE) (ratePerMinute ?: ListenerRate.DEFAULT) else 0
-        if (gender == Gender.FEMALE) ListenerRate.error(rate)?.let { throw AppException(it) }
-        update { it.copy(gender = gender, ratePerMinuteChips = rate) }
+        val current = _me.value?.role
+        if (current != null && current != role) throw AppException("Your role can't be changed after sign-up.")
+        val rate = if (role == UserRole.LISTENER) (ratePerMinute ?: ListenerRate.DEFAULT) else 0
+        if (role == UserRole.LISTENER) ListenerRate.error(rate)?.let { throw AppException(it) }
+        update { it.copy(role = role, ratePerMinuteChips = rate) }
     }
 
     override suspend fun setRate(ratePerMinute: Int) {
         net()
-        if (_me.value?.gender != Gender.FEMALE) throw AppException("Only listeners set a rate.")
+        if (_me.value?.isListener != true) throw AppException("Only listeners set a rate.")
         ListenerRate.error(ratePerMinute)?.let { throw AppException(it) }
         update { it.copy(ratePerMinuteChips = ratePerMinute) }
     }
@@ -224,8 +251,8 @@ class DemoBackend(
         update { it.copy(status = AccountStatus.UNDER_REVIEW) }
         // In the demo the review completes straight away so every screen can be tried.
         update { it.copy(status = AccountStatus.ACTIVE) }
-        // Listeners get one demo call from a speaker shortly after sign-up, so the incoming-call screen can be tried.
-        if (demoIncomingAt == null && _me.value?.gender == Gender.FEMALE) demoIncomingAt = now + 25_000
+        // Listeners get one demo call from a caller shortly after sign-up, so the incoming-call screen can be tried.
+        if (demoIncomingAt == null && _me.value?.isListener == true) demoIncomingAt = now + 25_000
     }
 
     override suspend fun requestAccountDeletion(): DeletionReceipt {
@@ -251,10 +278,10 @@ class DemoBackend(
     override suspend fun page(query: DiscoveryQuery, key: String?, pageSize: Int): Page<Profile> {
         net()
         val q = query.search.trim().lowercase()
-        // Speakers (men) see listeners (women). Listeners don't browse: they receive calls.
-        if (_me.value?.gender != Gender.MALE) return Page(emptyList(), null)
+        // Callers browse listeners. Listeners don't browse: they receive calls.
+        if (_me.value?.role != UserRole.CALLER) return Page(emptyList(), null)
         val all = profiles.values
-            .filter { it.gender == Gender.FEMALE }
+            .filter { it.id !in callerIds }
             .filter { it.id !in blocked }
             .filter { !query.favouritesOnly || it.id in favourites }
             .filter { !query.onlineOnly || it.isOnline }
@@ -322,9 +349,9 @@ class DemoBackend(
 
     override suspend fun startCall(peerId: String): CallTicket = mutex.withLock {
         net()
-        if (_me.value?.gender != Gender.MALE) throw AppException("Listeners receive calls; only speakers can place them.")
+        if (_me.value?.role != UserRole.CALLER) throw AppException("Listeners receive calls; only callers can place them.")
         val peer = profiles[peerId] ?: throw AppException("This profile is no longer available.")
-        if (peer.gender != Gender.FEMALE) throw AppException("You can only call listeners.")
+        if (peer.id in callerIds) throw AppException("You can only call listeners.")
         if (peerId in blocked) throw AppException("You have blocked this person.")
         if (!peer.isOnline) throw AppException("${peer.displayName} is offline right now.")
         val meter = CallMeter(peer.ratePerMinuteChips)
@@ -336,10 +363,12 @@ class DemoBackend(
     }
 
     override suspend fun incoming(): List<IncomingCall> {
+        finishDemoReviews()
         val at = demoIncomingAt ?: return emptyList()
         if (demoIncomingDone || now < at || now > at + 45_000 || activeCalls.isNotEmpty()) return emptyList()
         val p = profiles.getValue(DEMO_CALLER_ID)
-        return listOf(IncomingCall(DEMO_INCOMING_ID, p.id, p.displayName, p.avatarUrl, p.city, at))
+        val info = com.voiceconnect.core.model.CallerInfo(isVerified = true, memberSinceEpochMs = now - 40L * 24 * 3600 * 1000, callsWithYou = 0, isNewUser = false)
+        return listOf(IncomingCall(DEMO_INCOMING_ID, p.id, p.displayName, p.avatarUrl, p.city, at, info))
     }
 
     override suspend fun accept(callId: String): CallTicket = mutex.withLock {
@@ -347,7 +376,7 @@ class DemoBackend(
         if (callId != DEMO_INCOMING_ID || demoIncomingDone) throw AppException("This call has ended.")
         demoIncomingDone = true
         val peer = profiles.getValue(DEMO_CALLER_ID)
-        val ticket = CallTicket(callId, peer.id, peer.ratePerMinuteChips, ledger.balance, 10, "demo")
+        val ticket = CallTicket(callId, peer.id, _me.value?.ratePerMinuteChips ?: 2, ledger.balance, 10, "demo")
         activeCalls[callId] = ticket
         incomingIds += callId
         callStartedAt[callId] = now - 10_000
@@ -386,8 +415,73 @@ class DemoBackend(
                 now, callId, "Call with ${peer.displayName}",
             )
         }
+        if (incoming) {
+            // The demo caller pays this listener's rate; the listener earns per chip spent.
+            val chips = meter.chargeFor(connectedSeconds)
+            if (chips > 0) {
+                earnings += EarningEntry(
+                    UUID.randomUUID().toString(), EarningType.CALL_EARNING, Payouts.earningPaise(chips, Payouts.DEFAULT_PAISE_PER_CHIP), now,
+                    "Call with ${peer.displayName} · ${(connectedSeconds + 59) / 60} min",
+                )
+            }
+        }
         _balance.value = ledger.balance
         CallReceipt(callId, connectedSeconds, charge, ledger.balance)
+    }
+
+    override suspend fun feedback(callId: String, rating: Int?, problem: CallProblem?, note: String) {
+        net()
+        if (rating != null) {
+            if (rating !in 1..5) throw AppException("Pick 1 to 5 stars")
+            ratings[callId] = rating
+        }
+        if (problem != null) notify("We got your report", "Thanks for telling us about this call. Our team will check it and reply within 2 days.")
+    }
+
+    // ---- Earnings ----
+
+    private fun summary(): EarningsSummary {
+        val me = _me.value ?: throw AppException("Please sign in again.")
+        if (!me.isListener) throw AppException("Only listeners earn.")
+        return EarningsSummary(
+            availablePaise = earnings.sumOf { it.amountPaise },
+            lifetimePaise = earnings.filter { it.type == EarningType.CALL_EARNING }.sumOf { it.amountPaise },
+            pendingPayoutPaise = earnings.filter { it.type == EarningType.PAYOUT && it.status == "REQUESTED" }.sumOf { -it.amountPaise },
+            paisePerChip = Payouts.DEFAULT_PAISE_PER_CHIP,
+            minPayoutPaise = DEMO_MIN_PAYOUT_PAISE,
+            payoutDetails = payoutDetails,
+            idVerified = me.idStatus == VerificationStatus.VERIFIED,
+        )
+    }
+
+    override suspend fun earnings(): EarningsSummary { net(); finishDemoReviews(); return summary() }
+
+    override suspend fun earningsHistory(key: String?, pageSize: Int): Page<EarningEntry> {
+        net()
+        val all = earnings.sortedByDescending { it.createdAtEpochMs }
+        val start = key?.toIntOrNull() ?: 0
+        return Page(all.drop(start).take(pageSize), if (start + pageSize < all.size) (start + pageSize).toString() else null)
+    }
+
+    override suspend fun savePayoutDetails(legalName: String, upiId: String, pan: String): EarningsSummary {
+        net()
+        Validators.nameError(legalName)?.let { throw AppException("Enter the name on your bank account") }
+        Payouts.upiError(upiId)?.let { throw AppException(it) }
+        Payouts.panError(pan)?.let { throw AppException(it) }
+        payoutDetails = PayoutDetails(legalName.trim(), upiId.trim().lowercase(), Payouts.maskPan(pan))
+        return summary()
+    }
+
+    override suspend fun requestPayout(): EarningsSummary {
+        net()
+        val s = summary()
+        Payouts.requestError(s.availablePaise, s.minPayoutPaise, s.payoutDetails != null, s.idVerified)?.let { throw AppException(it) }
+        if (s.pendingPayoutPaise > 0) throw AppException("You already have a withdrawal in progress. You can ask again once it's paid.")
+        earnings += EarningEntry(
+            UUID.randomUUID().toString(), EarningType.PAYOUT, -s.availablePaise, now, "Withdrawal to ${s.payoutDetails?.upiId}", "REQUESTED",
+        )
+        notify("Withdrawal requested", "${Payouts.rupees(s.availablePaise)} will reach ${s.payoutDetails?.upiId} within 3 working days.")
+        return summary()
     }
 
     override suspend fun history(key: String?, pageSize: Int): Page<CallRecord> {
@@ -437,8 +531,10 @@ class DemoBackend(
 
     companion object {
         const val DEMO_OTP = "123456"
+        /** Low in the demo so a withdrawal can be tried after one short call. */
+        private const val DEMO_MIN_PAYOUT_PAISE = 100L
         private const val DEMO_INCOMING_ID = "demo-incoming-1"
-        /** Arjun, a speaker, rings a listener in the demo. */
+        /** Arjun, a caller, rings a listener in the demo. */
         private const val DEMO_CALLER_ID = "p2"
     }
 }

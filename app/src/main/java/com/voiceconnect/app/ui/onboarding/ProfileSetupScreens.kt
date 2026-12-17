@@ -128,9 +128,9 @@ fun AboutYouScreen(vm: OnboardingViewModel, state: OnboardingState, onDone: () -
             }
             Text(if (state.avatar == null) "Add a photo (optional)" else "Looks good", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
         }
-        FieldLabel("I am", required = true)
-        GenderPicker(state.gender, vm::setGender, state.fieldErrors["gender"])
-        if (state.gender == com.voiceconnect.core.model.Gender.FEMALE) {
+        FieldLabel("On VoiceConnect I want to", required = true)
+        RolePicker(state.role, vm::setRole, state.fieldErrors["role"])
+        if (state.role == com.voiceconnect.core.model.UserRole.LISTENER) {
             FieldLabel("Your rate", required = true)
             RateStepper(state.ratePerMinute, vm::setRate)
         }

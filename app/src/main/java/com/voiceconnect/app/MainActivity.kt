@@ -1,6 +1,9 @@
 package com.voiceconnect.app
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import com.voiceconnect.app.push.CallNotifications
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -28,6 +31,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         val container = (application as VoiceConnectApp).container
+        handleCallIntent(intent)
         lifecycleScope.launch {
             val s = container.session.current()
             if (s.isSignedIn) launch { runCatching { container.profile.refresh() } }
@@ -39,6 +43,23 @@ class MainActivity : ComponentActivity() {
                 if (s != null) VcApp(signedIn = s.isSignedIn, onboarded = s.onboardingComplete)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallIntent(intent)
+    }
+
+    /** Opened from the incoming-call notification: show over the lock screen and hand the call to the app. */
+    private fun handleCallIntent(intent: Intent?) {
+        val parsed = CallNotifications.parse(intent) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        CallNotifications.cancel(this, parsed.first.callId)
+        (application as VoiceConnectApp).container.pendingIncoming.value = parsed
+        intent?.removeExtra(CallNotifications.EXTRA_CALL_ID)
     }
 
     override fun onResume() {

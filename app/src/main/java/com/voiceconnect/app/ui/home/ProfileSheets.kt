@@ -70,6 +70,7 @@ fun ProfileSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(profile.isOnline)
                 if (profile.ratePerMinuteChips > 0) RatePill(profile.ratePerMinuteChips)
+                com.voiceconnect.app.ui.components.RatingTag(profile.ratingAverage, profile.ratingCount)
             }
             if (profile.bio.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))

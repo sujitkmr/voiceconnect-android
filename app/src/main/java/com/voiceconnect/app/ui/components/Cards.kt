@@ -103,6 +103,10 @@ fun ProfileCard(
                     Spacer(Modifier.width(6.dp))
                     VerifiedTick()
                 }
+                if (profile.ratingAverage != null) {
+                    Spacer(Modifier.width(6.dp))
+                    RatingTag(profile.ratingAverage, profile.ratingCount, showCount = false)
+                }
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -18,6 +18,7 @@ retrofit = "3.0.0"
 okhttp = "5.5.1"
 agora = "4.6.4"
 junit = "4.13.2"
+firebaseBom = "34.0.0"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -46,6 +47,8 @@ compose-material-icons-extended = { module = "androidx.compose.material:material
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 play-billing-ktx = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
 
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }

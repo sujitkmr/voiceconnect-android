@@ -43,6 +43,9 @@ import com.voiceconnect.core.model.CallDirection
 import com.voiceconnect.core.model.CallOutcome
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 
 class CallHistoryViewModel(calls: CallRepository) : ViewModel() {
     val items = cursorPager { key, size -> calls.history(key, size) }.cachedIn(viewModelScope)
@@ -50,8 +53,11 @@ class CallHistoryViewModel(calls: CallRepository) : ViewModel() {
 
 /** C4 Call history. Tapping a row opens that profile so the user sees the current rate before calling again. */
 @Composable
-fun CallHistoryScreen(onOpenProfile: (String) -> Unit) {
+fun CallHistoryScreen(onOpenProfile: (String) -> Unit, snackbar: androidx.compose.material3.SnackbarHostState? = null) {
     val vm = vcViewModel { CallHistoryViewModel(it.calls) }
+    val container = com.voiceconnect.app.ui.appContainer()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var problemFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val paged = vm.items.collectAsLazyPagingItems()
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     Column(Modifier.fillMaxSize().background(VcColors.Background)) {
@@ -85,10 +91,27 @@ fun CallHistoryScreen(onOpenProfile: (String) -> Unit) {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("%d:%02d".format(c.durationSeconds / 60, c.durationSeconds % 60), style = MaterialTheme.typography.titleSmall, color = VcColors.TextPrimary)
-                            Text("${c.chipsCharged} chips", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+                            if (c.direction == CallDirection.OUTGOING) {
+                                Text("${c.chipsCharged} chips", style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary)
+                            }
                         }
                     }
+                    if (c.direction == CallDirection.OUTGOING && c.chipsCharged > 0) {
+                        com.voiceconnect.app.ui.components.TextLinkButton("Problem with this call?", { problemFor = c.id })
+                    }
                 }
+            }
+        }
+    }
+    problemFor?.let { callId ->
+        com.voiceconnect.app.ui.call.CallProblemSheet(onDismiss = { problemFor = null }) { p, note ->
+            problemFor = null
+            scope.launch {
+                val msg = try {
+                    container.calls.feedback(callId, null, p, note)
+                    "Thanks. We'll check this call and reply within 2 days."
+                } catch (e: com.voiceconnect.app.data.AppException) { e.userMessage }
+                snackbar?.showSnackbar(msg)
             }
         }
     }

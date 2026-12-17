@@ -27,11 +27,18 @@ jobs:
         run: ./gradlew :app:assembleDemoDebug
       - name: Build live (prod) debug APK
         # API_BASE_URL is a repository variable: Settings > Secrets and variables > Actions > Variables.
-        run: ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+        # Firebase values are repository variables too (Firebase console > Project settings > Your apps).
+        run: >
+          ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+          -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
+          -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
-        run: ./gradlew :app:bundleProdRelease -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+        run: >
+          ./gradlew :app:bundleProdRelease -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+          -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
+          -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - uses: actions/upload-artifact@v4
         with:
           name: voiceconnect-apks
