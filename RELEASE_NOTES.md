@@ -16,6 +16,8 @@ Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 - Slimmer header
 - Admin: funnel, payouts, call problems
 - Terms, privacy and Play docs updated
+- Fixed: rare crash right after logout
+- New emulator test runs caller + listener flows on every build
 
 ## v1.3.2 (2026-12-14)
 - Offline dot and disabled +/- rate buttons now soft purple, not grey
