@@ -111,7 +111,7 @@ class CallViewModel(
                         val why = when (st.endReason) {
                             "DECLINED" -> "${_state.value.peer?.displayName ?: "They"} can't talk right now."
                             "MISSED" -> "No answer. Try again later."
-                            "ENDED_LOW_BALANCE" -> "The call ended because your chips ran out."
+                            "ENDED_LOW_BALANCE" -> "The call ended because your balance ran out."
                             else -> null
                         }
                         if (why != null) _state.update { it.copy(message = why) }

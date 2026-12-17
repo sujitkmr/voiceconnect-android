@@ -43,7 +43,9 @@ import androidx.navigation.toRoute
 import com.voiceconnect.app.ui.call.CallScreen
 import com.voiceconnect.app.ui.call.CallSummaryScreen
 import com.voiceconnect.app.ui.history.CallHistoryScreen
-import com.voiceconnect.app.ui.home.HomeScreen
+import com.voiceconnect.app.ui.caller.CallerHomeScreen
+import com.voiceconnect.app.ui.caller.RecentsScreen
+import com.voiceconnect.app.ui.onboarding.LoginScreen
 import com.voiceconnect.app.ui.home.ChooseRoleScreen
 import com.voiceconnect.app.ui.home.ListenerHomeScreen
 import com.voiceconnect.app.ui.earnings.EarningsScreen
@@ -55,11 +57,9 @@ import com.voiceconnect.app.data.IncomingCall
 import com.voiceconnect.app.ui.call.IncomingCallScreen
 import com.voiceconnect.app.ui.onboarding.AboutYouScreen
 import com.voiceconnect.app.ui.onboarding.LegalDoc
-import com.voiceconnect.app.ui.onboarding.MobileScreen
 import com.voiceconnect.app.ui.onboarding.OnboardingViewModel
 import com.voiceconnect.app.ui.onboarding.OtpScreen
 import com.voiceconnect.app.ui.onboarding.VerificationScreen
-import com.voiceconnect.app.ui.onboarding.WelcomeScreen
 import com.voiceconnect.app.ui.profile.HelpScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -92,6 +92,12 @@ private val LISTENER_TABS = SPEAKER_TABS.map {
     if (it.route == WalletRoute) Tab(EarningsRoute, "Earnings", Icons.Outlined.Savings, Icons.Filled.Savings) else it
 }
 
+/** Callers (v1.5.0): just Home and Recents. Wallet opens from the ₹ balance, Safety from Profile. */
+private val CALLER_TABS = listOf(
+    Tab(HomeRoute, "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    Tab(RecentsRoute, "Recents", Icons.Outlined.History, Icons.Filled.History),
+)
+
 @Composable
 fun VcApp(signedIn: Boolean, onboarded: Boolean) {
     val nav = rememberNavController()
@@ -99,7 +105,7 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
     val onboarding = vcViewModel { OnboardingViewModel(it.auth, it.profile, it.session) }
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val showBar = dest != null && (dest.hasRoute(HomeRoute::class) || dest.hasRoute(CallsRoute::class) || dest.hasRoute(WalletRoute::class) || dest.hasRoute(EarningsRoute::class) || dest.hasRoute(SafetyRoute::class))
+    val showBar = dest != null && (dest.hasRoute(HomeRoute::class) || dest.hasRoute(CallsRoute::class) || dest.hasRoute(RecentsRoute::class) || dest.hasRoute(EarningsRoute::class) || dest.hasRoute(SafetyRoute::class))
 
     val container = com.voiceconnect.app.ui.appContainer()
     val toWelcome: () -> Unit = {
@@ -170,7 +176,7 @@ fun VcApp(signedIn: Boolean, onboarded: Boolean) {
         bottomBar = {
             if (showBar) {
                 NavigationBar(containerColor = Color.White) {
-                    (if (isListener) LISTENER_TABS else SPEAKER_TABS).forEach { tab ->
+                    (if (isListener) LISTENER_TABS else CALLER_TABS).forEach { tab ->
                         val selected = dest?.hasRoute(tab.route::class) == true
                         NavigationBarItem(
                             selected = selected,
@@ -227,14 +233,14 @@ private fun NavHostController.goWelcomeClearingBackStack() {
 }
 
 private fun androidx.navigation.NavGraphBuilder.onboardingGraph(nav: NavHostController, vm: OnboardingViewModel) {
+    // v1.5.0: one login screen (logo, number, Get OTP) for new and returning users.
     composable<WelcomeRoute> {
-        WelcomeScreen(onContinue = { nav.navigate(MobileRoute()) })
+        val s by vm.state.collectAsStateWithLifecycle()
+        LoginScreen(vm, s, onOpenLegal = { nav.navigate(LegalRoute(it.name)) }) { nav.navigate(OtpRoute) }
     }
     composable<MobileRoute> {
         val s by vm.state.collectAsStateWithLifecycle()
-        MobileScreen(vm, s, onBack = { if (!nav.popBackStack()) nav.goWelcomeClearingBackStack() }, onOpenLegal = { nav.navigate(LegalRoute(it.name)) }) {
-            nav.navigate(OtpRoute)
-        }
+        LoginScreen(vm, s, onOpenLegal = { nav.navigate(LegalRoute(it.name)) }) { nav.navigate(OtpRoute) }
     }
     composable<OtpRoute> {
         val s by vm.state.collectAsStateWithLifecycle()
@@ -274,27 +280,39 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
                 onEarnings = { nav.switchTab(EarningsRoute) },
                 onVerify = { nav.navigate(VerifyRoute) },
             )
-            else -> HomeScreen(
+            else -> CallerHomeScreen(
                 snackbar = snackbar,
-                onNotifications = { nav.navigate(NotificationsRoute) },
                 onMyProfile = { nav.navigate(MyProfileRoute) },
+                onAddBalance = { nav.navigate(WalletRoute) { launchSingleTop = true } },
                 onCall = { nav.navigate(CallRoute(it.id)) },
-                onBuyChips = { nav.switchTab(WalletRoute) },
             )
         }
     }
     composable<CallsRoute> { CallHistoryScreen(onOpenProfile = { nav.navigate(PeerRoute(it)) }, snackbar = snackbar) }
+    composable<RecentsRoute> {
+        RecentsScreen(
+            snackbar,
+            onGoHome = { nav.switchTab(HomeRoute) },
+            onOpenProfile = { nav.navigate(PeerRoute(it)) },
+            onCall = { nav.navigate(CallRoute(it.id)) },
+            onAddBalance = { nav.navigate(WalletRoute) { launchSingleTop = true } },
+        )
+    }
     composable<WalletRoute> {
-        WalletScreen(snackbar, onTransactions = { nav.navigate(TransactionsRoute) }, onRefunds = { nav.navigate(LegalRoute(LegalDoc.REFUNDS.name)) }, onBack = null)
+        WalletScreen(snackbar, onTransactions = { nav.navigate(TransactionsRoute) }, onBack = { if (!nav.popBackStack()) nav.switchTab(HomeRoute) })
     }
     composable<EarningsRoute> { EarningsScreen(snackbar, onVerifyId = { nav.navigate(VerifyRoute) }) }
     composable<SafetyRoute> {
-        SafetyScreen(onBlocked = { nav.navigate(BlockedRoute) }, onReports = { nav.navigate(ReportsRoute) }, onLegal = { nav.navigate(LegalRoute(it.name)) })
+        val fromProfile = nav.previousBackStackEntry?.destination?.hasRoute(MyProfileRoute::class) == true
+        SafetyScreen(
+            onBlocked = { nav.navigate(BlockedRoute) }, onReports = { nav.navigate(ReportsRoute) }, onLegal = { nav.navigate(LegalRoute(it.name)) },
+            onBack = if (fromProfile) ({ nav.popBackStack() }) else null,
+        )
     }
     composable<NotificationsRoute> { NotificationsScreen(onBack = { nav.popBackStack() }) }
     composable<PeerRoute> { e ->
         val r = e.toRoute<PeerRoute>()
-        PeerScreen(r.peerId, snackbar, onBack = { nav.popBackStack() }, onCall = { nav.navigate(CallRoute(r.peerId)) { popUpTo<PeerRoute> { inclusive = true } } }, onBuyChips = { nav.switchTab(WalletRoute) })
+        PeerScreen(r.peerId, snackbar, onBack = { nav.popBackStack() }, onCall = { nav.navigate(CallRoute(r.peerId)) { popUpTo<PeerRoute> { inclusive = true } } }, onBuyChips = { nav.navigate(WalletRoute) { launchSingleTop = true } })
     }
     composable<IncomingCallRoute> { e ->
         val r = e.toRoute<IncomingCallRoute>()
@@ -326,9 +344,9 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
     }
     composable<CallSummaryRoute> { e ->
         val r = e.toRoute<CallSummaryRoute>()
-        CallSummaryScreen(r.callId, r.peerId, r.peerName, r.seconds, r.chips, r.balance, snackbar, onDone = { nav.popBackStack() }, onBuyChips = { nav.popBackStack(); nav.switchTab(WalletRoute) })
+        CallSummaryScreen(r.callId, r.peerId, r.peerName, r.seconds, r.chips, r.balance, snackbar, onDone = { nav.popBackStack() }, onBuyChips = { nav.popBackStack(); nav.navigate(WalletRoute) { launchSingleTop = true } })
     }
-    composable<TransactionsRoute> { TransactionsScreen(onBack = { nav.popBackStack() }) }
+    composable<TransactionsRoute> { TransactionsScreen(onBack = { nav.popBackStack() }, onHelp = { nav.navigate(HelpRoute) }) }
     composable<BlockedRoute> { BlockedUsersScreen(snackbar, onBack = { nav.popBackStack() }) }
     composable<ReportsRoute> { MyReportsScreen(onBack = { nav.popBackStack() }) }
     composable<MyProfileRoute> {
@@ -342,6 +360,8 @@ private fun androidx.navigation.NavGraphBuilder.mainGraph(nav: NavHostController
             onDelete = { nav.navigate(DeleteAccountRoute) },
             onLoggedOut = toWelcome,
             onVoiceTest = { nav.navigate(VoiceTestRoute) },
+            onSafety = { nav.navigate(SafetyRoute) { launchSingleTop = true } },
+            onWallet = { nav.navigate(WalletRoute) { launchSingleTop = true } },
         )
     }
     composable<VoiceTestRoute> { com.voiceconnect.app.ui.voicetest.VoiceTestScreen(onBack = { nav.popBackStack() }) }

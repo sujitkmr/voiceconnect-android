@@ -70,7 +70,7 @@ fun CallProblemSheet(onDismiss: () -> Unit, onSubmit: (CallProblem, String) -> U
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding()) {
             Text("What went wrong?", style = MaterialTheme.typography.titleLarge, color = VcColors.TextPrimary)
             Text(
-                "Our team checks every report within 2 days. If the problem was on our side, we return the chips.",
+                "Our team checks every report within 2 days. If the problem was on our side, we return the money to your balance.",
                 style = MaterialTheme.typography.bodySmall, color = VcColors.TextSecondary,
             )
             Spacer(Modifier.height(12.dp))

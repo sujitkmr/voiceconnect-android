@@ -68,8 +68,8 @@ fun CallSummaryScreen(
         VcCard(Modifier.widthIn(max = 480.dp)) {
             Line("Duration", "%d min %02d s".format(seconds / 60, seconds % 60))
             if (isCaller) {
-                Line("Chips charged", chips.toString())
-                Line("Balance left", "$balance chips")
+                Line("Amount charged", "₹$chips")
+                Line("Balance left", "₹$balance")
             }
         }
         if (isCaller && seconds > 0) {
@@ -82,7 +82,7 @@ fun CallSummaryScreen(
         Spacer(Modifier.weight(1f))
         Column(Modifier.widthIn(max = 480.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryButton("Done", onDone)
-            if (isCaller && balance < 5) OutlineButton("Buy chips", onBuyChips)
+            if (isCaller && balance < 5) OutlineButton("Add balance", onBuyChips)
             if (isCaller) TextLinkButton("Problem with this call?", { problem = true })
             TextLinkButton("Report $peerName", { reporting = true }, color = VcColors.Danger)
         }

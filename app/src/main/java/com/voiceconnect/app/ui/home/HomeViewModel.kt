@@ -44,6 +44,12 @@ class HomeViewModel(
     fun setSearch(text: String) = _query.update { it.copy(search = text.take(50)) }
     fun setLanguage(code: String?) = _query.update { it.copy(language = code) }
     fun setFavouritesOnly(v: Boolean) = _query.update { it.copy(favouritesOnly = v) }
+    /** Home filter tabs: null = All, "Star" = featured, otherwise a category. */
+    fun setFilter(tab: String?) = _query.update {
+        it.copy(starOnly = tab == STAR_TAB, category = tab?.takeIf { t -> t != STAR_TAB })
+    }
+
+    companion object { const val STAR_TAB = "Star" }
     fun messageShown() { _message.value = null }
 
     fun toggleFavourite(p: Profile) = viewModelScope.launch {

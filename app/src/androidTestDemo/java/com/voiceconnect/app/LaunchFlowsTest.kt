@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -82,14 +83,10 @@ class LaunchFlowsTest {
         compose.onAllNodesWithText(text).onFirst().apply { runCatching { performScrollTo() }; performClick() }
 
     private fun signUp(mobile: String, roleLabel: String, name: String) {
-        waitText("Continue with mobile number")
-        shot("welcome")
-        tapText("Continue with mobile number")
-        waitText("Send code")
+        waitText("Get OTP")
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(mobile)
-        compose.onAllNodes(isToggleable()).onFirst().performClick()
-        shot("mobile")
-        tapText("Send code")
+        shot("login")
+        tapText("Get OTP")
         waitText("Enter the code")
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("123456")
         waitText(roleLabel)
@@ -167,15 +164,13 @@ class LaunchFlowsTest {
         signUp("9876543210", "I want to talk", "Ravi Kumar")
         waitText("Priya")
         shot("caller-home")
-        compose.onNodeWithContentDescription("Call Priya").performClick()
-        waitText("Start call")
-        shot("pre-call")
-        tapText("Start call")
+        compose.onNodeWithTag("call_p1").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("End call"), 15_000)
-        Thread.sleep(6_000) // rings ~3 s in the demo, then connects
+        Thread.sleep(6_000) // rings ~3 s in the demo (ringing tone plays), then connects
         shot("in-call")
         compose.onNodeWithContentDescription("End call").performClick()
         waitText("Call with Priya ended")
+        compose.onNodeWithText("Amount charged", substring = true).assertExists() // short call: within the free first 10 s
         compose.onNodeWithContentDescription("5 stars").performClick()
         waitText("Thanks for rating")
         shot("call-summary-rated")
@@ -185,15 +180,42 @@ class LaunchFlowsTest {
         tapText("Send")
         tapText("Done")
         waitText("Priya")
+        // ₹100 demo balance; this short call was inside the free first 10 seconds.
+        waitText("₹100.00")
 
-        // Wallet shows packs and bonus.
-        tapText("Wallet")
-        waitText("Recharge", substring = true)
+        // Wallet: tap the ₹ balance, add ₹300 (no extra), see it in Transactions.
+        compose.onNodeWithTag("balancePill").performClick()
+        waitText("My Balance")
+        compose.onNodeWithText("Extra", substring = true).assertDoesNotExist()
         shot("wallet")
+        compose.onNodeWithTag("addBalance").performClick()
+        waitText("Demo recharge", substring = true)
+        waitText("₹400.00")
+        tapText("Transactions")
+        waitText("Recharge of ₹300")
+        compose.onNodeWithText("Welcome balance").assertExists()
+        shot("transactions")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitText("My Balance")
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        // Recents lists the call.
+        waitText("Recents")
+        tapText("Recents")
+        waitText("Priya")
+        shot("recents")
+        tapText("Home")
+        waitText("Featured listeners")
+
+        // Safety has no emergency section.
+        compose.onNodeWithContentDescription("Your profile").performClick()
+        waitText("Safety")
+        tapText("Safety")
+        waitText("Blocked", substring = true)
+        compose.onNodeWithText("112", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
 
         // Log out.
-        tapText("Home")
-        compose.onNodeWithContentDescription("Your profile").performClick()
         // Test-only voice room screen opens from Profile.
         waitText("Voice test")
         tapText("Voice test")

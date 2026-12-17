@@ -66,6 +66,9 @@ data class DiscoveryQuery(
     val language: String? = null,
     val favouritesOnly: Boolean = false,
     val onlineOnly: Boolean = false,
+    /** One of [com.voiceconnect.core.model.LISTENER_CATEGORIES], or null for all. */
+    val category: String? = null,
+    val starOnly: Boolean = false,
 )
 
 interface DiscoveryRepository {

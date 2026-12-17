@@ -73,13 +73,13 @@ class ChipCatalog(
     fun basePaiseFor(chips: Int): Long = (chips * basePaisePerChip).roundToInt().toLong()
 
     companion object {
-        /** Fixed recharge packs. Chips = ₹1 per chip plus the [RechargeBonus] tier for that amount. */
-        val PACK_RUPEES = listOf(100, 200, 300, 400, 500)
+        /** Fixed recharge packs. ₹1 buys 1 chip, no bonus. */
+        val PACK_RUPEES = listOf(50, 100, 150, 200, 300, 500, 1000, 2000)
 
         fun packFor(rupees: Int, mostPopular: Boolean = false) =
             ChipPack("chips_$rupees", rupees * RechargeBonus.PAISE_PER_CHIP, RechargeBonus.totalChips(rupees), mostPopular)
 
-        val DEFAULT = ChipCatalog(PACK_RUPEES.map { packFor(it, mostPopular = it == 200) })
+        val DEFAULT = ChipCatalog(PACK_RUPEES.map { packFor(it, mostPopular = it == 300) })
     }
 }
 

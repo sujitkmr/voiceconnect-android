@@ -36,11 +36,11 @@ internal object DemoData {
     )
 
     private val bios = listOf(
-        "Love music, long walks and talking about books.",
+        "Main sunti hoon, bina judge kiye. Dil ki baat karo.",
         "Chai, cricket and good conversation.",
         "Learning to cook new recipes every weekend.",
         "Travel stories are my favourite kind of stories.",
-        "Here to practise my English and make friends.",
+        "Sense of humour achha hai, call karke dekho.",
     )
 
     private val interestSets = listOf(
@@ -64,6 +64,10 @@ internal object DemoData {
             ratePerMinuteChips = if (s.listener) s.rate else 0,
             ratingAverage = if (s.listener && i % 4 != 3) listOf(4.8, 4.5, 4.9, 4.2, 4.7)[i % 5] else null,
             ratingCount = if (s.listener && i % 4 != 3) 6 + (i * 7) % 40 else 0,
+            isBusy = s.online && i % 5 == 4,
+            isStar = s.listener && i % 6 == 2,
+            category = if (s.listener) com.voiceconnect.core.model.LISTENER_CATEGORIES[i % 5] else "",
+            lastActiveEpochMs = System.currentTimeMillis() - (if (s.online) 0L else (1 + i % 9) * 3_600_000L),
         )
     }
 
@@ -72,7 +76,7 @@ internal object DemoData {
 
     fun notifications(now: Long): List<AppNotification> = listOf(
         AppNotification("n1", "Profile approved", "Your profile passed review. You can now make and receive calls.", now - 60 * 60 * 1000, false),
-        AppNotification("n2", "Welcome chips added", "We added 10 chips so you can try your first call.", now - 2 * 60 * 60 * 1000, false),
+        AppNotification("n2", "Welcome balance added", "We added ₹100 so you can try your first calls.", now - 2 * 60 * 60 * 1000, false),
         AppNotification("n3", "Stay safe", "Never share your phone number, UPI ID or social handles on a call.", now - 26 * 60 * 60 * 1000, true),
     )
 }

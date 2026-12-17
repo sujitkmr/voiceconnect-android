@@ -54,7 +54,26 @@ data class Profile(
     /** Average post-call rating from callers (1-5), null until rated. */
     val ratingAverage: Double? = null,
     val ratingCount: Int = 0,
-)
+    /** On a call right now: shown as Busy. */
+    val isBusy: Boolean = false,
+    /** Featured listener: corner ribbon on cards. */
+    val isStar: Boolean = false,
+    /** What the listener likes talking about, e.g. "Relationship". Empty for none. */
+    val category: String = "",
+    /** Last time they were seen online, for "Active 3 hours ago". 0 = unknown. */
+    val lastActiveEpochMs: Long = 0,
+) {
+    val presence: Presence get() = when {
+        isOnline && isBusy -> Presence.BUSY
+        isOnline -> Presence.ONLINE
+        else -> Presence.OFFLINE
+    }
+}
+
+enum class Presence(val label: String) { ONLINE("Online"), BUSY("Busy"), OFFLINE("Offline") }
+
+/** Filter tabs on the caller home screen. */
+val LISTENER_CATEGORIES = listOf("Relationship", "Marriage", "Confidence", "Friendship", "Career")
 
 @Serializable
 data class MyProfile(

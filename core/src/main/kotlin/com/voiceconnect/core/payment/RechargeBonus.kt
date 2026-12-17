@@ -1,33 +1,17 @@
 package com.voiceconnect.core.payment
 
 /**
- * Recharge bonus: every rupee buys one chip, plus extra talk time by amount.
- *
- * | Amount            | Extra |
- * |-------------------|-------|
- * | up to ₹100        | 10%   |  (₹100 -> 110 chips)
- * | ₹101 to ₹199      | 15%   |
- * | ₹200 to ₹299      | 20%   |  (a boundary amount gets the higher tier)
- * | ₹300 to ₹399      | 30%   |
- * | ₹400 and above    | 50%   |  (above ₹500 stays at 50%)
- *
- * Bonus chips are rounded down to whole chips.
+ * Recharge: every rupee buys one chip (shown to callers as ₹1 of balance). No extra talk time on any
+ * amount (person's rule, v1.5.0). [bonusPercent] stays so older code and the server keep compiling; it is 0.
  */
 object RechargeBonus {
     const val PAISE_PER_CHIP = 100L
 
     /** Smallest custom amount a user can type. Below this, the fixed ₹100 pack is the option. */
-    const val CUSTOM_MIN_RUPEES = 101
+    const val CUSTOM_MIN_RUPEES = 50
     const val CUSTOM_MAX_RUPEES = 10_000
 
-    fun bonusPercent(rupees: Int): Int = when {
-        rupees <= 0 -> 0
-        rupees <= 100 -> 10
-        rupees < 200 -> 15
-        rupees < 300 -> 20
-        rupees < 400 -> 30
-        else -> 50
-    }
+    fun bonusPercent(@Suppress("UNUSED_PARAMETER") rupees: Int): Int = 0
 
     fun baseChips(rupees: Int): Int = rupees.coerceAtLeast(0)
 
@@ -42,7 +26,7 @@ object RechargeBonus {
         if (!trimmed.all { it.isDigit() }) return "Enter a whole rupee amount"
         val rupees = trimmed.take(7).toIntOrNull() ?: return "Enter a valid amount"
         return when {
-            rupees < CUSTOM_MIN_RUPEES -> "Custom amount must be more than ₹100"
+            rupees < CUSTOM_MIN_RUPEES -> "Minimum amount is ₹$CUSTOM_MIN_RUPEES"
             rupees > CUSTOM_MAX_RUPEES -> "Custom amount can be up to ₹${CUSTOM_MAX_RUPEES}"
             else -> null
         }

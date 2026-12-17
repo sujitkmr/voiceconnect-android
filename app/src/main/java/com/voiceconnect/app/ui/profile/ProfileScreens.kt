@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +95,8 @@ fun MyProfileScreen(
     onDelete: () -> Unit,
     onLoggedOut: () -> Unit,
     onVoiceTest: () -> Unit = {},
+    onSafety: () -> Unit = {},
+    onWallet: () -> Unit = {},
 ) {
     val container = appContainer()
     val me by container.profile.me.collectAsStateWithLifecycle()
@@ -144,10 +148,14 @@ fun MyProfileScreen(
                         Icons.Outlined.Person,
                         r.label,
                         subtitle = "Set at sign-up and can't be changed" +
-                            if (r == com.voiceconnect.core.model.UserRole.LISTENER) " · ${me?.ratePerMinuteChips} chips/min" else "",
+                            if (r == com.voiceconnect.core.model.UserRole.LISTENER) " · ₹${me?.ratePerMinuteChips}/min" else "",
                     )
                 }
                 SettingRow(Icons.Outlined.Edit, "Edit profile", subtitle = "Languages, about me, interests", onClick = onEdit)
+                if (p?.isListener == false) {
+                    SettingRow(Icons.Outlined.AccountBalanceWallet, "Wallet", subtitle = "Balance, add money, transactions", onClick = onWallet)
+                    SettingRow(Icons.Outlined.Shield, "Safety", subtitle = "Blocked people, reports, guidelines", onClick = onSafety)
+                }
                 SettingRow(
                     Icons.Outlined.VerifiedUser, "Get verified",
                     subtitle = when (p?.selfieStatus) {
@@ -166,7 +174,6 @@ fun MyProfileScreen(
                 SettingRow(Icons.Outlined.Policy, "Privacy Policy", onClick = { onLegal(LegalDoc.PRIVACY) })
                 SettingRow(Icons.Outlined.Description, "Terms of Service", onClick = { onLegal(LegalDoc.TERMS) })
                 SettingRow(Icons.Outlined.Gavel, "Community Guidelines", onClick = { onLegal(LegalDoc.GUIDELINES) })
-                SettingRow(Icons.Outlined.Payments, "Payments and Refunds", onClick = { onLegal(LegalDoc.REFUNDS) })
                 SettingRow(Icons.AutoMirrored.Outlined.Logout, "Log out", onClick = { confirmLogout = true })
                 SettingRow(Icons.Outlined.DeleteForever, "Delete account", subtitle = "Permanently delete your account and data", onClick = onDelete, tint = VcColors.Danger)
                 Text(
@@ -306,7 +313,7 @@ fun DeleteAccountScreen(snackbar: SnackbarHostState, onBack: () -> Unit, onDelet
                 Bullet("Reports and moderation decisions about your account: 1 year, to prevent abuse and banned users rejoining")
                 Bullet("These are kept separately and are not used for anything else")
             }
-            InfoStrip(Icons.Outlined.Payments, "Unused chips are lost when the account is deleted and can't be refunded, except where the law requires.")
+            InfoStrip(Icons.Outlined.Payments, "Unused balance is lost when the account is deleted and can't be refunded, except where the law requires.")
             VcTextField(typed, { typed = it.uppercase().take(6) }, "Type DELETE to confirm", required = true)
             PrimaryButton("Delete my account", {
                 busy = true

@@ -37,10 +37,10 @@ import com.voiceconnect.app.ui.onboarding.LegalDoc
 import com.voiceconnect.app.ui.theme.VcColors
 
 private val FAQ = listOf(
-    "How do calls cost?" to "Each person shows a rate in chips per minute. You pay per started minute once the call connects, and the first 10 seconds are free. Receiving calls is always free.",
+    "How do calls cost?" to "Each listener shows a rate in ₹ per minute. You pay per started minute once the call connects, and the first 10 seconds are free. Receiving calls is always free.",
     "Why didn't my call connect?" to "The other person may be offline, on another call, or only taking calls from verified users or favourites. You're never charged for a call that doesn't connect.",
     "How do I get the blue tick?" to "Open Profile, tap Get verified and take a selfie. Our team checks it, usually within a day.",
-    "I bought chips but don't see them" to "Purchases are confirmed with Google Play first. If chips don't appear within a few minutes, reopen the Wallet tab, which retries automatically.",
+    "I recharged but my balance didn't change" to "Payments are confirmed with Google Play first. If the balance doesn't update within a few minutes, reopen the Wallet, which retries automatically. Still missing? Email us your Txn ID from Transactions.",
     "Someone made me uncomfortable" to "Tap Report or Block on their profile or during the call. Blocked people can't find or call you, and our team reviews every report.",
     "How do I stop getting calls?" to "Profile > Privacy and calls > turn off Available for calls, or choose who can call you.",
     "How do I delete my account?" to "Profile > Delete account. You have 30 days to change your mind by logging in again.",
@@ -65,7 +65,6 @@ fun HelpScreen(onBack: () -> Unit, onLegal: (LegalDoc) -> Unit) {
                     )
                 }
             })
-            SettingRow(Icons.Outlined.Payments, "Payments and Refunds", onClick = { onLegal(LegalDoc.REFUNDS) })
             SettingRow(Icons.Outlined.Gavel, "Community Guidelines", onClick = { onLegal(LegalDoc.GUIDELINES) })
         }
     }
