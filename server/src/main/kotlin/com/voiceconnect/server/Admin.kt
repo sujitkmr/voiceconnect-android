@@ -15,7 +15,28 @@ data class AdminReport(
     val note: String, val status: String, val createdAtEpochMs: Long,
 )
 
-@Serializable data class AdminStats(val users: Long, val active: Long, val onlineNow: Long, val openReports: Long, val pendingSelfies: Long, val callsToday: Long, val chipsSoldToday: Long)
+@Serializable data class AdminStats(
+    val users: Long, val active: Long, val onlineNow: Long, val openReports: Long, val pendingSelfies: Long, val callsToday: Long, val chipsSoldToday: Long,
+    val funnel: AdminFunnel = AdminFunnel(), val openCallIssues: Long = 0, val payoutsRequested: Long = 0, val payoutsRequestedPaise: Long = 0,
+    val earningsOwedPaise: Long = 0, val revenuePaise30d: Long = 0, val listenersLive: Long = 0,
+)
+
+/** Where people drop off, all time: sign-up -> finished profile -> first call -> first recharge -> second recharge. */
+@Serializable data class AdminFunnel(
+    val signedUp: Long = 0, val finishedSignUp: Long = 0, val callers: Long = 0, val listeners: Long = 0,
+    val callersWithCall: Long = 0, val callersWithPurchase: Long = 0, val callersRepeatPurchase: Long = 0,
+    val listenersVerified: Long = 0, val listenersWithCall: Long = 0,
+)
+
+@Serializable data class AdminPayout(
+    val id: String, val userId: String, val name: String, val legalName: String, val upiId: String, val pan: String,
+    val amountPaise: Long, val status: String, val reference: String, val createdAtEpochMs: Long,
+)
+
+@Serializable data class AdminCallIssue(
+    val callId: String, val callerId: String, val callerName: String, val listenerName: String, val problem: String, val note: String,
+    val rating: Int?, val connectedSeconds: Int, val chipsCharged: Int, val status: String, val createdAtEpochMs: Long,
+)
 @Serializable data class AdminAction(val action: String, val value: Int? = null, val note: String? = null)
 
 fun Services.adminStats() = db.tx {
@@ -28,7 +49,100 @@ fun Services.adminStats() = db.tx {
         pendingSelfies = long("SELECT COUNT(*) FROM users WHERE selfie_status = 'PENDING' OR id_status = 'PENDING'"),
         callsToday = long("SELECT COUNT(*) FROM calls WHERE created_ms > ?", now - Services.DAY),
         chipsSoldToday = long("SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE type = 'PURCHASE' AND created_ms > ?", now - Services.DAY),
+        funnel = AdminFunnel(
+            signedUp = long("SELECT COUNT(*) FROM users"),
+            finishedSignUp = long("SELECT COUNT(*) FROM users WHERE status <> 'ONBOARDING'"),
+            callers = long("SELECT COUNT(*) FROM users WHERE role = 'CALLER' AND status <> 'ONBOARDING'"),
+            listeners = long("SELECT COUNT(*) FROM users WHERE role = 'LISTENER' AND status <> 'ONBOARDING'"),
+            callersWithCall = long("SELECT COUNT(DISTINCT caller_id) FROM calls WHERE connected_ms IS NOT NULL"),
+            callersWithPurchase = long("SELECT COUNT(DISTINCT user_id) FROM ledger WHERE type = 'PURCHASE'"),
+            callersRepeatPurchase = long("SELECT COUNT(*) FROM (SELECT user_id FROM ledger WHERE type = 'PURCHASE' GROUP BY user_id HAVING COUNT(*) >= 2) t"),
+            listenersVerified = long("SELECT COUNT(*) FROM users WHERE role = 'LISTENER' AND selfie_status = 'VERIFIED'"),
+            listenersWithCall = long("SELECT COUNT(DISTINCT callee_id) FROM calls WHERE connected_ms IS NOT NULL"),
+        ),
+        openCallIssues = long("SELECT COUNT(*) FROM call_feedback WHERE status = 'OPEN'"),
+        payoutsRequested = long("SELECT COUNT(*) FROM payouts WHERE status = 'REQUESTED'"),
+        payoutsRequestedPaise = long("SELECT COALESCE(SUM(amount_paise), 0) FROM payouts WHERE status = 'REQUESTED'"),
+        earningsOwedPaise = long("SELECT COALESCE(SUM(amount_paise), 0) FROM earnings"),
+        revenuePaise30d = long("SELECT COALESCE(SUM(amount_paise), 0) FROM ledger WHERE type = 'PURCHASE' AND created_ms > ?", now - 30 * Services.DAY),
+        listenersLive = long(
+            "SELECT COUNT(*) FROM users WHERE role = 'LISTENER' AND status = 'ACTIVE' AND hidden = FALSE AND available_for_calls = TRUE AND last_seen_ms > ?",
+            now - Services.ONLINE_WINDOW_MS,
+        ),
     )
+}
+
+fun Services.adminPayouts(status: String): List<AdminPayout> = db.tx {
+    query(
+        "SELECT p.*, u.display_name FROM payouts p LEFT JOIN users u ON u.id = p.user_id WHERE p.status = ? ORDER BY p.created_ms LIMIT 200", status,
+    ) {
+        AdminPayout(
+            it.getString("id"), it.getString("user_id"), it.getString("display_name") ?: "Deleted", it.getString("legal_name"), it.getString("upi_id"),
+            it.getString("pan"), it.getLong("amount_paise"), it.getString("status"), it.getString("reference"), it.getLong("created_ms"),
+        )
+    }
+}
+
+/** paid: money sent by UPI, [reference] is the UTR. returned: not paid; the amount goes back to the listener's balance. */
+fun Services.adminPayoutAction(id: String, action: String, reference: String?) = db.tx {
+    data class P(val user: String, val amount: Long, val status: String, val upi: String)
+    val p = one("SELECT user_id, amount_paise, status, upi_id FROM payouts WHERE id = ?", id) { P(it.getString(1), it.getLong(2), it.getString(3), it.getString(4)) }
+        ?: notFound()
+    if (p.status != "REQUESTED") bad("This withdrawal is already ${p.status.lowercase()}.")
+    when (action) {
+        "paid" -> {
+            val utr = reference?.trim()?.takeIf { it.length in 6..40 } ?: bad("Enter the UPI reference (UTR)")
+            exec("UPDATE payouts SET status = 'PAID', reference = ?, updated_ms = ? WHERE id = ?", utr, clock(), id)
+            notify(p.user, "Withdrawal paid", "${com.voiceconnect.core.domain.Payouts.rupees(p.amount)} was sent to ${p.upi}. Reference: $utr.")
+        }
+        "returned" -> {
+            exec("UPDATE payouts SET status = 'RETURNED', reference = ?, updated_ms = ? WHERE id = ?", reference?.take(100).orEmpty(), clock(), id)
+            earn(clock(), p.user, "payout-return:$id", p.amount, com.voiceconnect.core.model.EarningType.PAYOUT_RETURNED, id, "Withdrawal returned to balance")
+            notify(p.user, "Withdrawal not sent", "We couldn't send your withdrawal${reference?.let { ": $it" } ?: ""}. The amount is back in your earnings. Check your UPI ID and try again.")
+        }
+        else -> bad("Unknown action")
+    }
+    audit("payout_$action", p.user, "$id ${reference.orEmpty()}")
+}
+
+fun Services.adminCallIssues(status: String): List<AdminCallIssue> = db.tx {
+    query(
+        """SELECT f.*, c.connected_seconds, c.charged, a.display_name AS caller, b.display_name AS listener FROM call_feedback f
+           JOIN calls c ON c.id = f.call_id LEFT JOIN users a ON a.id = f.caller_id LEFT JOIN users b ON b.id = f.callee_id
+           WHERE f.status = ? ORDER BY f.created_ms LIMIT 200""",
+        status,
+    ) {
+        AdminCallIssue(
+            it.getString("call_id"), it.getString("caller_id"), it.getString("caller") ?: "Deleted", it.getString("listener") ?: "Deleted",
+            it.getString("problem").orEmpty(), it.getString("note"), it.getInt("rating").takeIf { _ -> !it.wasNull() },
+            it.getInt("connected_seconds"), it.getInt("charged"), it.getString("status"), it.getLong("created_ms"),
+        )
+    }
+}
+
+/** refund: gives the caller back what the call cost and takes the matching amount from the listener's earnings. close: no refund. */
+fun Services.adminCallIssueAction(callId: String, action: String) = db.tx {
+    data class F(val caller: String, val callee: String, val status: String)
+    val f = one("SELECT caller_id, callee_id, status FROM call_feedback WHERE call_id = ?", callId) { F(it.getString(1), it.getString(2), it.getString(3)) }
+        ?: notFound()
+    if (f.status != "OPEN") bad("This report is already closed.")
+    when (action) {
+        "refund" -> {
+            val charged = one("SELECT charged FROM calls WHERE id = ?", callId) { it.getInt(1) } ?: 0
+            if (charged > 0 && credit(f.caller, "refund:$callId", charged, "REFUND", null, callId, "Refund for a call problem")) {
+                val earned = one("SELECT amount_paise FROM earnings WHERE idem_key = ?", "earn:$callId") { it.getLong(1) } ?: 0
+                if (earned > 0) earn(clock(), f.callee, "earn-reversal:$callId", -earned, com.voiceconnect.core.model.EarningType.CALL_REFUND_REVERSAL, callId, "Call refunded to the caller")
+            }
+            exec("UPDATE call_feedback SET status = 'REFUNDED' WHERE call_id = ?", callId)
+            notify(f.caller, "Call refunded", "We checked your report and returned $charged chips to your wallet.")
+        }
+        "close" -> {
+            exec("UPDATE call_feedback SET status = 'CLOSED' WHERE call_id = ?", callId)
+            notify(f.caller, "Call report reviewed", "We checked your report about this call. It didn't qualify for a refund. Reply to support if you need more help.")
+        }
+        else -> bad("Unknown action")
+    }
+    audit("call_issue_$action", callId, null)
 }
 
 /** filter: all | review (pending verification or under review) | reported | suspended */

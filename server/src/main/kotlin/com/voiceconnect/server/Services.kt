@@ -6,7 +6,8 @@ import com.voiceconnect.core.domain.Validators
 import com.voiceconnect.core.model.AccountStatus
 import com.voiceconnect.core.model.AppNotification
 import com.voiceconnect.core.model.CallPermission
-import com.voiceconnect.core.model.Gender
+import com.voiceconnect.core.model.UserRole
+import com.voiceconnect.core.domain.Payouts
 import com.voiceconnect.core.domain.ListenerRate
 import com.voiceconnect.core.model.Language
 import com.voiceconnect.core.model.MyProfile
@@ -26,8 +27,11 @@ class Services(
     val rtc: RtcTokens = RtcTokens(config.agoraAppId, config.agoraAppCertificate),
     val firebase: FirebaseTokens = FirebaseTokens(config.firebaseProjectId),
     val play: PlayVerifier = PlayVerifier(config.playServiceAccountJson, config.playPackageName, config.playTestMode),
+    val push: PushSender = config.firebaseServiceAccountJson?.let { FcmSender(it) } ?: NoPush,
     val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** Pushes go out on their own thread so a slow Google call never holds a database transaction. */
+    private val pushExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "push").apply { isDaemon = true } }
     private val screen = ContentScreen()
     private val limiter = RateLimiter(clock)
 
@@ -38,8 +42,13 @@ class Services(
         val displayName: String, val dob: String, val city: String, val state: String, val languages: List<String>,
         val bio: String, val interests: List<String>, val avatarId: String?, val selfieStatus: VerificationStatus,
         val idStatus: VerificationStatus, val status: AccountStatus, val hidden: Boolean, val rate: Int,
-        val privacy: PrivacySettings, val lastSeenMs: Long, val deletionDueMs: Long?, val gender: Gender? = null,
-    )
+        val privacy: PrivacySettings, val lastSeenMs: Long, val deletionDueMs: Long?, val role: UserRole? = null,
+        val createdMs: Long = 0, val pushToken: String? = null,
+        val payoutName: String? = null, val payoutUpi: String? = null, val payoutPan: String? = null,
+    ) {
+        val isListener get() = role == UserRole.LISTENER
+        val isCaller get() = role == UserRole.CALLER
+    }
 
     private fun ResultSet.user() = User(
         id = getString("id"), mobile = getString("mobile"), email = getString("email"), emailVerified = getBoolean("email_verified"),
@@ -53,7 +62,9 @@ class Services(
             allowNotifications = getBoolean("allow_notifications"), availableForCalls = getBoolean("available_for_calls"),
         ),
         lastSeenMs = getLong("last_seen_ms"), deletionDueMs = longOrNull("deletion_due_ms"),
-        gender = getString("gender")?.let { g -> Gender.entries.firstOrNull { it.name == g } },
+        role = getString("role")?.let { r -> UserRole.entries.firstOrNull { it.name == r } },
+        createdMs = getLong("created_ms"), pushToken = getString("push_token"),
+        payoutName = getString("payout_name"), payoutUpi = getString("payout_upi"), payoutPan = getString("payout_pan"),
     )
 
     fun Tx.userById(id: String): User? = one("SELECT * FROM users WHERE id = ?", id) { it.user() }
@@ -66,14 +77,20 @@ class Services(
         id = id, fullName = fullName, displayName = displayName, dateOfBirth = dob, city = city, state = state,
         languages = languages, bio = bio, interests = interests, avatarUrl = avatarUrl(avatarId), phoneVerified = mobile != null,
         email = email, emailVerified = emailVerified, selfieStatus = selfieStatus, idStatus = idStatus, status = status,
-        gender = gender, ratePerMinuteChips = if (gender == Gender.FEMALE) rate else 0,
+        role = role, ratePerMinuteChips = if (isListener) rate else 0,
     )
 
-    fun User.toPublic(now: Long, favourite: Boolean) = Profile(
+    data class Rating(val average: Double?, val count: Int)
+
+    fun Tx.ratingOf(uid: String): Rating = one(
+        "SELECT AVG(CAST(rating AS DOUBLE PRECISION)), COUNT(rating) FROM call_feedback WHERE callee_id = ? AND rating IS NOT NULL", uid,
+    ) { r -> Rating(r.getDouble(1).takeIf { !r.wasNull() }?.let { Math.round(it * 10) / 10.0 }, r.getInt(2)) } ?: Rating(null, 0)
+
+    fun User.toPublic(now: Long, favourite: Boolean, rating: Rating = Rating(null, 0)) = Profile(
         id = id, displayName = displayName, age = runCatching { AgePolicy.ageOn(LocalDate.parse(dob), LocalDate.now()) }.getOrDefault(0),
         city = city, state = state, languages = languages, avatarUrl = avatarUrl(avatarId), bio = bio, interests = interests,
         isOnline = isOnline(now), isVerified = selfieStatus == VerificationStatus.VERIFIED, ratePerMinuteChips = rate, isFavorite = favourite,
-        gender = gender,
+        ratingAverage = rating.average, ratingCount = rating.count,
     )
 
     /** Resolves a bearer token and records presence. */
@@ -83,6 +100,8 @@ class Services(
             val uid = one("SELECT user_id FROM sessions WHERE token_hash = ?", Crypto.sha256(token)) { it.getString(1) } ?: unauthorized()
             val u = userById(uid) ?: unauthorized()
             if (clock() - u.lastSeenMs > 15_000) exec("UPDATE users SET last_seen_ms = ? WHERE id = ?", clock(), uid)
+            // A listener coming back after a while: tell callers who favourited her.
+            if (u.isListener && u.privacy.availableForCalls && clock() - u.lastSeenMs > COMEBACK_GAP_MS) alertFavourites(u)
             u
         }
     }
@@ -248,54 +267,73 @@ class Services(
             ?.takeIf { it.first == "avatar" || admin }?.second ?: notFound()
     }
 
-    /** Sets gender (and so the listener/speaker role) once. It can't be changed afterwards. */
+    /** Sets the role (listener or caller) once. Anyone can pick either; it can't be changed afterwards. */
     fun setRole(user: User, r: RoleRequest): MyProfile = db.tx {
-        val gender = Gender.entries.firstOrNull { it.name == r.gender } ?: bad("Choose woman or man")
+        val role = r.role?.let { n -> UserRole.entries.firstOrNull { it.name == n } }
+            ?: when (r.gender) { "FEMALE" -> UserRole.LISTENER; "MALE" -> UserRole.CALLER; else -> null }
+            ?: bad("Choose listener or caller")
         val u = userById(user.id)!!
-        if (u.gender != null && u.gender != gender) forbidden("Gender can't be changed after sign-up.")
-        if (gender == Gender.FEMALE) {
+        if (u.role != null && u.role != role) forbidden("Your role can't be changed after sign-up.")
+        if (role == UserRole.LISTENER) {
             val rate = r.ratePerMinute ?: ListenerRate.DEFAULT
             ListenerRate.error(rate)?.let { bad(it) }
-            exec("UPDATE users SET gender = ?, rate_per_minute = ? WHERE id = ?", gender.name, rate, user.id)
+            exec("UPDATE users SET role = ?, rate_per_minute = ? WHERE id = ?", role.name, rate, user.id)
         } else {
-            exec("UPDATE users SET gender = ? WHERE id = ?", gender.name, user.id)
+            exec("UPDATE users SET role = ? WHERE id = ?", role.name, user.id)
         }
         userById(user.id)!!.toMine()
     }
 
     /** Listeners can change their per-minute rate. Calls already in progress keep the rate they started with. */
     fun setRate(user: User, r: RateRequest): MyProfile = db.tx {
-        if (userById(user.id)?.gender != Gender.FEMALE) forbidden("Only listeners set a rate.")
+        if (userById(user.id)?.isListener != true) forbidden("Only listeners set a rate.")
         ListenerRate.error(r.ratePerMinute)?.let { bad(it) }
         exec("UPDATE users SET rate_per_minute = ? WHERE id = ?", r.ratePerMinute, user.id)
         userById(user.id)!!.toMine()
     }
 
     fun updatePrivacy(user: User, p: PrivacySettings): PrivacySettings = db.tx {
+        val before = userById(user.id)!!
         exec(
             "UPDATE users SET who_can_call = ?, show_online = ?, allow_notifications = ?, available_for_calls = ? WHERE id = ?",
             p.whoCanCallMe.name, p.showOnlineStatus, p.allowNotifications, p.availableForCalls, user.id,
         )
+        if (before.isListener && p.availableForCalls && !before.privacy.availableForCalls) alertFavourites(before)
         p
+    }
+
+    /** "Priya is available": at most once every 6 hours per caller who favourited her. */
+    fun Tx.alertFavourites(listener: User) {
+        if (listener.status != AccountStatus.ACTIVE || listener.hidden) return
+        val now = clock()
+        val fans = query("SELECT user_id FROM favourites WHERE peer_id = ? AND alerted_ms < ?", listener.id, now - FAVOURITE_ALERT_GAP_MS) { it.getString(1) }
+        fans.filterNot { blockedEitherWay(it, listener.id) }.forEach { fan ->
+            exec("UPDATE favourites SET alerted_ms = ? WHERE user_id = ? AND peer_id = ?", now, fan, listener.id)
+            notify(fan, "${listener.displayName} is available", "${listener.displayName} is taking calls now.", mapOf("type" to "favourite_online", "peerId" to listener.id))
+        }
     }
 
     fun completeOnboarding(user: User, r: ConsentRequest): MyProfile = db.tx {
         if (!(r.acceptedTerms && r.acceptedPrivacy && r.acceptedGuidelines)) bad("Please accept the Terms, Privacy Policy and Community Guidelines")
         val u = userById(user.id)!!
         if (u.dob.isBlank() || u.displayName.isBlank()) bad("Please finish your profile first")
-        if (u.gender == null) bad("Choose woman or man to finish sign-up")
+        if (u.role == null) bad("Choose listener or caller to finish sign-up")
         if (u.languages.isEmpty()) exec("UPDATE users SET languages = 'en' WHERE id = ?", u.id)
         if (u.status == AccountStatus.ONBOARDING) {
             val status = if (config.autoApprove) "ACTIVE" else "UNDER_REVIEW"
             exec("UPDATE users SET status = ?, legal_version = ?, consent_ms = ? WHERE id = ?", status, r.legalVersion.take(20), clock(), u.id)
-            if (config.welcomeChips > 0 && u.gender == Gender.MALE) {
+            if (config.welcomeChips > 0 && u.isCaller) {
                 credit(u.id, "welcome:${u.id}", config.welcomeChips, "ADJUSTMENT", null, "welcome-bonus", "Welcome chips")
                 notify(u.id, "Welcome chips added", "We added ${config.welcomeChips} chips so you can try your first call.")
             }
             notify(
                 u.id,
                 if (config.autoApprove) "You're all set" else "Profile under review",
-                if (config.autoApprove) "Your profile is live. Add a selfie to get the Verified badge." else "We'll let you know once your profile is approved.",
+                when {
+                    !config.autoApprove -> "We'll let you know once your profile is approved."
+                    u.isListener && config.requireListenerSelfie -> "Add a selfie from your home screen. Callers can find you once it's approved."
+                    else -> "Your profile is live. Add a selfie to get the Verified badge."
+                },
             )
         }
         userById(u.id)!!.toMine()
@@ -360,9 +398,10 @@ class Services(
             """.trimIndent(),
         )
         args += user.id
-        // Speakers (men) see listeners (women). Listeners don't browse: they receive calls.
-        if (user.gender != Gender.MALE) return@tx PageDto(emptyList<Profile>(), null)
-        sql.append(" AND u.gender = 'FEMALE'")
+        // Callers browse listeners. Listeners don't browse: they receive calls.
+        if (!user.isCaller) return@tx PageDto(emptyList<Profile>(), null)
+        sql.append(" AND u.role = 'LISTENER'")
+        if (config.requireListenerSelfie) sql.append(" AND u.selfie_status = 'VERIFIED'")
         if (favouritesOnly) sql.append(" AND f.peer_id IS NOT NULL")
         if (onlineOnly) { sql.append(" AND u.show_online = TRUE AND u.last_seen_ms > ?"); args += now - ONLINE_WINDOW_MS }
         if (!language.isNullOrBlank()) { sql.append(" AND (',' || u.languages || ',') LIKE ?"); args += "%,${language.take(5)},%" }
@@ -374,14 +413,14 @@ class Services(
         sql.append(" ORDER BY CASE WHEN u.show_online = TRUE AND u.last_seen_ms > ? THEN 0 ELSE 1 END, u.last_seen_ms DESC, u.id LIMIT ? OFFSET ?")
         args += now - ONLINE_WINDOW_MS; args += size + 1; args += offset
         val rows = query(sql.toString(), *args.toTypedArray()) { it.user() to it.getBoolean("fav") }
-        val items = rows.take(size).map { (u, fav) -> u.toPublic(now, fav) }
+        val items = rows.take(size).map { (u, fav) -> u.toPublic(now, fav, ratingOf(u.id)) }
         PageDto(items, if (rows.size > size) (offset + size).toString() else null)
     }
 
     fun profile(user: User, id: String): Profile = db.tx {
         val u = userById(id)?.takeIf { it.status == AccountStatus.ACTIVE && !it.hidden } ?: notFound("This profile is no longer available.")
         if (blockedEitherWay(user.id, id)) notFound("This profile is no longer available.")
-        u.toPublic(clock(), long("SELECT COUNT(*) FROM favourites WHERE user_id = ? AND peer_id = ?", user.id, id) > 0)
+        u.toPublic(clock(), long("SELECT COUNT(*) FROM favourites WHERE user_id = ? AND peer_id = ?", user.id, id) > 0, ratingOf(u.id))
     }
 
     fun setFavourite(user: User, id: String, on: Boolean) = db.tx {
@@ -397,8 +436,17 @@ class Services(
 
     // ---------------------------------------------------------------- notifications
 
-    fun Tx.notify(uid: String, title: String, body: String) =
+    fun Tx.notify(uid: String, title: String, body: String, extra: Map<String, String> = emptyMap()) {
         exec("INSERT INTO notifications(id, user_id, title, body, created_ms) VALUES (?, ?, ?, ?, ?)", Crypto.id(), uid, title, body, clock())
+        val target = one("SELECT push_token, allow_notifications FROM users WHERE id = ?", uid) { it.getString(1) to it.getBoolean(2) }
+        if (target?.first != null && target.second) pushTo(target.first, mapOf("type" to "notification", "title" to title, "body" to body) + extra, 24 * 3600, false)
+    }
+
+    /** Sends a push after the current work, on the push thread. Failures are logged, never shown to users. */
+    fun pushTo(token: String?, data: Map<String, String>, ttlSeconds: Int, highPriority: Boolean) {
+        if (token.isNullOrBlank() || !push.configured) return
+        pushExecutor.execute { runCatching { push.send(token, data, ttlSeconds, highPriority) } }
+    }
 
     fun notifications(user: User, cursor: String?, limit: Int): PageDto<AppNotification> = db.tx {
         val size = limit.coerceIn(1, 50)
@@ -432,6 +480,8 @@ class Services(
         const val HOUR = 3_600_000L
         const val DAY = 24 * HOUR
         const val ONLINE_WINDOW_MS = 90_000L
+        const val COMEBACK_GAP_MS = 30 * 60 * 1000L
+        const val FAVOURITE_ALERT_GAP_MS = 6 * HOUR
     }
 }
 

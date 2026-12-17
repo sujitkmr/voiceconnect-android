@@ -71,13 +71,14 @@ fun Application.voiceConnect(s: Services, runSweeper: Boolean = true) {
         launch(Dispatchers.IO) {
             while (isActive) {
                 runCatching { s.sweepCalls() }.onFailure { log.warn("Sweep failed", it) }
+                runCatching { s.reverseVoidedPurchases() }.onFailure { log.warn("Voided purchases check failed", it) }
                 delay(10_000)
             }
         }
     }
 
     routing {
-        get("/health") { call.respond(HealthDto(true, "1.3.0")) }
+        get("/health") { call.respond(HealthDto(true, "1.4.0")) }
         staticResources("/", "site") {
             default("index.html")
             extensions("html")
@@ -146,6 +147,13 @@ fun Application.voiceConnect(s: Services, runSweeper: Boolean = true) {
             post("calls/{id}/accept") { val u = call.user(s); call.respond(io { s.acceptCall(u, call.parameters["id"]!!) }) }
             post("calls/{id}/decline") { val u = call.user(s); io { s.declineCall(u, call.parameters["id"]!!) }; call.ok() }
             post("calls/{id}/heartbeat") { val u = call.user(s); call.respond(io { s.heartbeat(u, call.parameters["id"]!!) }) }
+            post("calls/{id}/feedback") { val u = call.user(s); val r = call.receive<CallFeedbackRequest>(); io { s.callFeedback(u, call.parameters["id"]!!, r) }; call.ok() }
+
+            get("earnings") { val u = call.user(s); call.respond(io { s.earnings(u) }) }
+            get("earnings/history") { val u = call.user(s); call.respond(io { s.earningsHistory(u, call.request.queryParameters["cursor"], call.limit()) }) }
+            put("earnings/payout-details") { val u = call.user(s); val r = call.receive<PayoutDetailsRequest>(); call.respond(io { s.savePayoutDetails(u, r) }) }
+            post("earnings/payouts") { val u = call.user(s); call.respond(io { s.requestPayout(u) }) }
+
             post("calls/{id}/end") { val u = call.user(s); call.respond(io { s.endCall(u, call.parameters["id"]!!) }) }
 
             // ---- safety
@@ -175,6 +183,13 @@ private fun Route.adminRoutes(s: Services) = route("admin") {
     post("users/{id}/action") { call.admin(s); val a = call.receive<AdminAction>(); io { s.adminAct(call.parameters["id"]!!, a) }; call.ok() }
     get("reports") { call.admin(s); call.respond(io { s.adminReports(call.request.queryParameters["status"] ?: "OPEN") }) }
     post("reports/{id}/resolve") { call.admin(s); io { s.adminResolveReport(call.parameters["id"]!!) }; call.ok() }
+    get("payouts") { call.admin(s); call.respond(io { s.adminPayouts(call.request.queryParameters["status"] ?: "REQUESTED") }) }
+    post("payouts/{id}/{action}") {
+        call.admin(s); val a = call.receive<AdminAction>()
+        io { s.adminPayoutAction(call.parameters["id"]!!, call.parameters["action"]!!, a.note) }; call.ok()
+    }
+    get("call-issues") { call.admin(s); call.respond(io { s.adminCallIssues(call.request.queryParameters["status"] ?: "OPEN") }) }
+    post("call-issues/{id}/{action}") { call.admin(s); io { s.adminCallIssueAction(call.parameters["id"]!!, call.parameters["action"]!!) }; call.ok() }
 }
 
 private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

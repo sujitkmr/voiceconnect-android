@@ -23,18 +23,13 @@ enum class Language(val code: String, val displayName: String, val nativeLabel: 
 val INTERESTS = listOf("Music", "Travel", "Movies", "Books", "Fitness", "Gaming", "Cooking", "Art", "Cricket", "Tech")
 
 /**
- * Chosen once at sign-up and locked afterwards. It decides the user's role:
- * women are listeners (they set a per-minute rate and receive calls), men are speakers
- * (they buy chips and call listeners).
+ * Chosen once at sign-up and locked afterwards. Anyone can pick either role; it isn't tied to gender.
+ * Listeners set a per-minute rate, receive calls and earn. Callers buy chips and call listeners.
  */
-enum class Gender(val label: String) {
-    FEMALE("Woman"),
-    MALE("Man");
-
-    val role: UserRole get() = if (this == FEMALE) UserRole.LISTENER else UserRole.SPEAKER
+enum class UserRole(val label: String) {
+    LISTENER("Listener"),
+    CALLER("Caller"),
 }
-
-enum class UserRole { LISTENER, SPEAKER }
 
 enum class VerificationStatus { NOT_STARTED, PENDING, VERIFIED, REJECTED }
 
@@ -56,7 +51,9 @@ data class Profile(
     val isVerified: Boolean = false,
     val ratePerMinuteChips: Int = 0,
     val isFavorite: Boolean = false,
-    val gender: Gender? = null,
+    /** Average post-call rating from callers (1-5), null until rated. */
+    val ratingAverage: Double? = null,
+    val ratingCount: Int = 0,
 )
 
 @Serializable
@@ -78,11 +75,11 @@ data class MyProfile(
     val idStatus: VerificationStatus,
     val status: AccountStatus,
     /** Null until chosen at sign-up; can't be changed afterwards. */
-    val gender: Gender? = null,
-    /** Listener's own per-minute rate in chips. Unused for speakers. */
+    val role: UserRole? = null,
+    /** Listener's own per-minute rate in chips. Unused for callers. */
     val ratePerMinuteChips: Int = 0,
 ) {
-    val role: UserRole? get() = gender?.role
+    val isListener: Boolean get() = role == UserRole.LISTENER
 }
 
 @Serializable
@@ -143,3 +140,51 @@ data class AppNotification(
 )
 
 data class Page<T>(val items: List<T>, val nextKey: String?)
+
+/** What a caller can tell us after a call. */
+enum class CallProblem(val label: String) {
+    DROPPED("Call dropped"),
+    NO_AUDIO("Couldn't hear / no audio"),
+    POOR_QUALITY("Poor sound quality"),
+    WRONGLY_CHARGED("Charged wrongly"),
+    OTHER("Something else"),
+}
+
+/** A listener's earnings in paise (₹1 = 100 paise). */
+@Serializable
+data class EarningsSummary(
+    val availablePaise: Long,
+    val lifetimePaise: Long,
+    val pendingPayoutPaise: Long,
+    val paisePerChip: Int,
+    val minPayoutPaise: Long,
+    val payoutDetails: PayoutDetails? = null,
+    /** True once the listener's ID has been checked; payouts need it. */
+    val idVerified: Boolean = false,
+)
+
+@Serializable
+data class PayoutDetails(val legalName: String, val upiId: String, val panMasked: String = "")
+
+enum class EarningType { CALL_EARNING, PAYOUT, PAYOUT_RETURNED, CALL_REFUND_REVERSAL, ADJUSTMENT }
+
+@Serializable
+data class EarningEntry(
+    val id: String,
+    val type: EarningType,
+    val amountPaise: Long,
+    val createdAtEpochMs: Long,
+    val description: String,
+    /** For payouts: REQUESTED, PAID or RETURNED. */
+    val status: String = "",
+    val reference: String = "",
+)
+
+/** What a listener sees about a caller before answering. */
+@Serializable
+data class CallerInfo(
+    val isVerified: Boolean = false,
+    val memberSinceEpochMs: Long = 0,
+    val callsWithYou: Int = 0,
+    val isNewUser: Boolean = false,
+)

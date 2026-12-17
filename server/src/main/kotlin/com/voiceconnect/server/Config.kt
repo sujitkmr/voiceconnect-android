@@ -34,6 +34,15 @@ data class Config(
     /** When true, "Verified users only" really requires a verified selfie. Off until selfie review is staffed. */
     val requireVerifiedCallers: Boolean = false,
     val publicBaseUrl: String = "",
+    /** What a listener earns for each chip a caller spends with her, in paise (40 = ₹0.40). */
+    val payoutPaisePerChip: Int = com.voiceconnect.core.domain.Payouts.DEFAULT_PAISE_PER_CHIP,
+    val minPayoutPaise: Long = com.voiceconnect.core.domain.Payouts.DEFAULT_MIN_PAYOUT_PAISE,
+    /** Listeners are shown to callers only after an admin approves their selfie. */
+    val requireListenerSelfie: Boolean = true,
+    /** Firebase service-account JSON (Cloud Messaging) so the server can ring a listener's phone when the app is closed. */
+    val firebaseServiceAccountJson: String? = null,
+    /** A caller whose last N calls to the same listener in an hour went unanswered can't ring her again until the hour passes. */
+    val unansweredCallLimit: Int = 3,
 ) {
     val agoraEnabled get() = !agoraAppId.isNullOrBlank()
 
@@ -64,6 +73,10 @@ data class Config(
                 autoApprove = s("AUTO_APPROVE")?.let { it == "true" } ?: true,
                 requireVerifiedCallers = b("REQUIRE_VERIFIED_CALLERS"),
                 publicBaseUrl = s("PUBLIC_BASE_URL") ?: s("RENDER_EXTERNAL_URL") ?: "",
+                payoutPaisePerChip = s("PAYOUT_PAISE_PER_CHIP")?.toInt() ?: com.voiceconnect.core.domain.Payouts.DEFAULT_PAISE_PER_CHIP,
+                minPayoutPaise = s("MIN_PAYOUT_PAISE")?.toLong() ?: com.voiceconnect.core.domain.Payouts.DEFAULT_MIN_PAYOUT_PAISE,
+                requireListenerSelfie = s("REQUIRE_LISTENER_SELFIE")?.let { it == "true" } ?: true,
+                firebaseServiceAccountJson = s("FIREBASE_SERVICE_ACCOUNT_JSON"),
             )
         }
 
