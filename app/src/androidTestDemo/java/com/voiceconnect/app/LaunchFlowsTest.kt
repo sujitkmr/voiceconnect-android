@@ -170,7 +170,7 @@ class LaunchFlowsTest {
         shot("in-call")
         compose.onNodeWithContentDescription("End call").performClick()
         waitText("Call with Priya ended")
-        compose.onNodeWithText("₹3", substring = true).assertExists() // 1 started minute at ₹3/min
+        compose.onNodeWithText("Amount charged", substring = true).assertExists() // short call: within the free first 10 s
         compose.onNodeWithContentDescription("5 stars").performClick()
         waitText("Thanks for rating")
         shot("call-summary-rated")
@@ -180,8 +180,8 @@ class LaunchFlowsTest {
         tapText("Send")
         tapText("Done")
         waitText("Priya")
-        // ₹100 demo balance minus the ₹3 call.
-        waitText("₹97.00")
+        // ₹100 demo balance; this short call was inside the free first 10 seconds.
+        waitText("₹100.00")
 
         // Wallet: tap the ₹ balance, add ₹300 (no extra), see it in Transactions.
         compose.onNodeWithTag("balancePill").performClick()
@@ -190,10 +190,10 @@ class LaunchFlowsTest {
         shot("wallet")
         compose.onNodeWithTag("addBalance").performClick()
         waitText("Demo recharge", substring = true)
-        waitText("₹397.00")
+        waitText("₹400.00")
         tapText("Transactions")
         waitText("Recharge of ₹300")
-        compose.onNodeWithText("Call with Priya (@₹3/min)").assertExists()
+        compose.onNodeWithText("Welcome balance").assertExists()
         shot("transactions")
         compose.onNodeWithContentDescription("Back").performClick()
         waitText("My Balance")
