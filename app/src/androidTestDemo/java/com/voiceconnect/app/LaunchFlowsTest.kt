@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -159,6 +161,13 @@ class LaunchFlowsTest {
         shot("listener-call-summary")
         tapText("Done")
         tapText("Earnings")
+        waitText("Ready to withdraw")
+        // History sits below the payout form in a lazy list, so scroll it into view first.
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Call with Arjun", substring = true))
+            }.isSuccess
+        }
         waitText("Call with Arjun", substring = true, timeoutMs = 10_000)
         shot("earnings-after-call")
     }
