@@ -74,6 +74,8 @@ import com.voiceconnect.core.model.Language
 import com.voiceconnect.core.model.PrivacySettings
 import com.voiceconnect.core.model.VerificationStatus
 import com.voiceconnect.core.safety.ContentScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -180,7 +182,8 @@ fun MyProfileScreen(
                 confirmLogout = false
                 scope.launch {
                     container.endSession(notifyServer = true)
-                    onLoggedOut()
+                    // Navigation must happen on the main thread, whichever thread the session clear resumed on.
+                    withContext(Dispatchers.Main.immediate) { onLoggedOut() }
                 }
             },
             onDismiss = { confirmLogout = false },
