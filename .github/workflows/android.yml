@@ -87,7 +87,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build test APKs
-        run: ./gradlew :app:assembleDemoDebug :app:assembleDemoDebugAndroidTest
+        run: ./gradlew :app:assembleDemoDebug :app:assembleDemoDebugAndroidTest -PdemoAbis=x86_64
       - name: Run flows on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -100,7 +100,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            ./gradlew :app:connectedDemoDebugAndroidTest || echo "E2E_FAILED=1" >> "$GITHUB_ENV"
+            ./gradlew :app:connectedDemoDebugAndroidTest -PdemoAbis=x86_64 || echo "E2E_FAILED=1" >> "$GITHUB_ENV"
       - name: Show test failures
         if: always()
         run: |

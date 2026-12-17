@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // Google Play requires new apps and updates to target API 36 (Android 16) from 31 Aug 2026.
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.4.1"
+        versionCode = 10
+        versionName = "1.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
@@ -48,7 +48,9 @@ android {
             // Agora App IDs aren't secret; the certificate is, and never goes in the app.
             val agoraTestAppId = (project.findProperty("agoraTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"
             buildConfigField("String", "AGORA_TEST_APP_ID", "\"$agoraTestAppId\"")
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+            // Phones are arm64; the emulator test passes -PdemoAbis=x86_64. One ABI keeps the APK small.
+            val demoAbis = (project.findProperty("demoAbis") as String?)?.takeIf { it.isNotBlank() } ?: "arm64-v8a"
+            ndk { abiFilters += demoAbis.split(",").map { it.trim() } }
         }
         create("prod") {
             dimension = "backend"
