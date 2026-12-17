@@ -68,6 +68,11 @@ class Db(config: Config) {
               gender VARCHAR(10)
             );
             ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(10);
+            UPDATE users SET role = CASE WHEN gender = 'FEMALE' THEN 'LISTENER' ELSE 'CALLER' END WHERE role IS NULL AND gender IS NOT NULL;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS payout_name VARCHAR(80);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS payout_upi VARCHAR(260);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS payout_pan VARCHAR(10);
             CREATE TABLE IF NOT EXISTS sessions (
               token_hash VARCHAR(64) PRIMARY KEY,
               user_id VARCHAR(40) NOT NULL,
@@ -98,6 +103,7 @@ class Db(config: Config) {
               peer_id VARCHAR(40) NOT NULL,
               PRIMARY KEY (user_id, peer_id)
             );
+            ALTER TABLE favourites ADD COLUMN IF NOT EXISTS alerted_ms BIGINT NOT NULL DEFAULT 0;
             CREATE TABLE IF NOT EXISTS blocks (
               user_id VARCHAR(40) NOT NULL,
               peer_id VARCHAR(40) NOT NULL,
@@ -154,6 +160,44 @@ class Db(config: Config) {
             );
             CREATE INDEX IF NOT EXISTS calls_caller ON calls(caller_id, created_ms);
             CREATE INDEX IF NOT EXISTS calls_callee ON calls(callee_id, created_ms);
+            CREATE TABLE IF NOT EXISTS earnings (
+              id VARCHAR(40) PRIMARY KEY,
+              user_id VARCHAR(40) NOT NULL,
+              idem_key VARCHAR(300) NOT NULL UNIQUE,
+              amount_paise BIGINT NOT NULL,
+              type VARCHAR(30) NOT NULL,
+              reference VARCHAR(300) NOT NULL,
+              description VARCHAR(200) NOT NULL,
+              created_ms BIGINT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS earnings_user ON earnings(user_id, created_ms);
+            CREATE TABLE IF NOT EXISTS payouts (
+              id VARCHAR(40) PRIMARY KEY,
+              user_id VARCHAR(40) NOT NULL,
+              amount_paise BIGINT NOT NULL,
+              legal_name VARCHAR(80) NOT NULL,
+              upi_id VARCHAR(260) NOT NULL,
+              pan VARCHAR(10) NOT NULL,
+              status VARCHAR(20) NOT NULL,
+              reference VARCHAR(100) NOT NULL DEFAULT '',
+              created_ms BIGINT NOT NULL,
+              updated_ms BIGINT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS call_feedback (
+              call_id VARCHAR(40) PRIMARY KEY,
+              caller_id VARCHAR(40) NOT NULL,
+              callee_id VARCHAR(40) NOT NULL,
+              rating INT,
+              problem VARCHAR(30),
+              note VARCHAR(500) NOT NULL DEFAULT '',
+              status VARCHAR(20) NOT NULL DEFAULT 'NONE',
+              created_ms BIGINT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS call_feedback_callee ON call_feedback(callee_id);
+            CREATE TABLE IF NOT EXISTS kv (
+              k VARCHAR(60) PRIMARY KEY,
+              v VARCHAR(200) NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS audit (
               id VARCHAR(40) PRIMARY KEY,
               action VARCHAR(40) NOT NULL,

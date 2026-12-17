@@ -113,33 +113,19 @@ class FirebaseTokens(private val projectId: String?) {
     }
 }
 
-/** Checks Play purchases with the Google Play Developer API using a service account. */
-class PlayVerifier(private val serviceAccountJson: String?, private val packageName: String, private val testMode: Boolean) {
-    data class Verified(val orderId: String?, val obfuscatedAccountId: String?)
-
+/** Gets OAuth access tokens for a Google service account (Play Developer API, Firebase Cloud Messaging). */
+class GoogleServiceAccount(private val serviceAccountJson: String, private val scope: String) {
     @Volatile private var accessToken: String? = null
     @Volatile private var tokenExpiry = 0L
 
-    fun verify(productId: String, purchaseToken: String): Verified {
-        if (serviceAccountJson.isNullOrBlank()) {
-            if (testMode) return Verified(null, null)
-            throw ApiError(503, "Purchases can't be confirmed right now. You have not been charged twice; we'll retry.")
-        }
-        val url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${enc(packageName)}" +
-            "/purchases/products/${enc(productId)}/tokens/${enc(purchaseToken)}"
-        val res = http.send(HttpRequest.newBuilder(URI(url)).header("Authorization", "Bearer ${oauth()}").build(), HttpResponse.BodyHandlers.ofString())
-        if (res.statusCode() == 404 || res.statusCode() == 400) bad("This purchase couldn't be verified.")
-        if (res.statusCode() !in 200..299) throw ApiError(503, "Purchases can't be confirmed right now. Please try again.")
-        val body = json.parseToJsonElement(res.body()).jsonObject
-        if (body["purchaseState"]?.jsonPrimitive?.intOrNull != 0) throw ApiError(402, "This payment hasn't completed yet.")
-        return Verified(body.str("orderId"), body.str("obfuscatedExternalAccountId"))
-    }
+    val projectId: String? get() = runCatching { json.parseToJsonElement(serviceAccountJson).jsonObject.str("project_id") }.getOrNull()
 
     private fun JsonObject.str(k: String) = this[k]?.jsonPrimitive?.contentOrNull
 
-    private fun oauth(): String {
+    @Synchronized
+    fun token(): String {
         accessToken?.takeIf { System.currentTimeMillis() < tokenExpiry - 60_000 }?.let { return it }
-        val sa = json.parseToJsonElement(serviceAccountJson!!).jsonObject
+        val sa = json.parseToJsonElement(serviceAccountJson).jsonObject
         val email = sa.str("client_email")!!
         val tokenUri = sa.str("token_uri") ?: "https://oauth2.googleapis.com/token"
         val pem = sa.str("private_key")!!.replace(Regex("-----[A-Z ]+-----|\\s"), "")
@@ -148,7 +134,7 @@ class PlayVerifier(private val serviceAccountJson: String?, private val packageN
         val b64 = Base64.getUrlEncoder().withoutPadding()
         val head = b64.encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
         val claims = b64.encodeToString(
-            """{"iss":"$email","scope":"https://www.googleapis.com/auth/androidpublisher","aud":"$tokenUri","iat":$now,"exp":${now + 3600}}""".toByteArray(),
+            """{"iss":"$email","scope":"$scope","aud":"$tokenUri","iat":$now,"exp":${now + 3600}}""".toByteArray(),
         )
         val sig = Signature.getInstance("SHA256withRSA").run { initSign(key); update("$head.$claims".toByteArray()); sign() }
         val assertion = "$head.$claims.${b64.encodeToString(sig)}"
@@ -159,9 +145,93 @@ class PlayVerifier(private val serviceAccountJson: String?, private val packageN
             HttpResponse.BodyHandlers.ofString(),
         )
         val body = json.parseToJsonElement(res.body()).jsonObject
-        accessToken = body.str("access_token") ?: throw ApiError(503, "Purchases can't be confirmed right now.")
+        accessToken = body.str("access_token") ?: throw ApiError(503, "Google sign-in for the server failed.")
         tokenExpiry = System.currentTimeMillis() + (body["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600) * 1000
         return accessToken!!
+    }
+}
+
+/** Checks Play purchases with the Google Play Developer API using a service account. */
+open class PlayVerifier(private val serviceAccountJson: String?, private val packageName: String, private val testMode: Boolean) {
+    data class Verified(val orderId: String?, val obfuscatedAccountId: String?)
+    data class Voided(val purchaseToken: String, val orderId: String?, val voidedAtMs: Long)
+
+    private val account = serviceAccountJson?.takeIf { it.isNotBlank() }?.let { GoogleServiceAccount(it, "https://www.googleapis.com/auth/androidpublisher") }
+
+    open fun verify(productId: String, purchaseToken: String): Verified {
+        if (account == null) {
+            if (testMode) return Verified(null, null)
+            throw ApiError(503, "Purchases can't be confirmed right now. You have not been charged twice; we'll retry.")
+        }
+        val url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${enc(packageName)}" +
+            "/purchases/products/${enc(productId)}/tokens/${enc(purchaseToken)}"
+        val res = http.send(HttpRequest.newBuilder(URI(url)).header("Authorization", "Bearer ${account.token()}").build(), HttpResponse.BodyHandlers.ofString())
+        if (res.statusCode() == 404 || res.statusCode() == 400) bad("This purchase couldn't be verified.")
+        if (res.statusCode() !in 200..299) throw ApiError(503, "Purchases can't be confirmed right now. Please try again.")
+        val body = json.parseToJsonElement(res.body()).jsonObject
+        if (body["purchaseState"]?.jsonPrimitive?.intOrNull != 0) throw ApiError(402, "This payment hasn't completed yet.")
+        return Verified(body.str("orderId"), body.str("obfuscatedExternalAccountId"))
+    }
+
+    /** Purchases Google refunded, charged back or cancelled since [sinceMs] (Voided Purchases API keeps 30 days). */
+    open fun voidedSince(sinceMs: Long): List<Voided> {
+        if (account == null) return emptyList()
+        val out = mutableListOf<Voided>()
+        var page: String? = null
+        repeat(20) {
+            val url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${enc(packageName)}" +
+                "/purchases/voidedpurchases?startTime=$sinceMs&maxResults=1000" + (page?.let { "&token=${enc(it)}" } ?: "")
+            val res = http.send(HttpRequest.newBuilder(URI(url)).header("Authorization", "Bearer ${account.token()}").build(), HttpResponse.BodyHandlers.ofString())
+            if (res.statusCode() !in 200..299) { log.warn("Voided purchases check failed: {}", res.statusCode()); return out }
+            val body = json.parseToJsonElement(res.body()).jsonObject
+            body["voidedPurchases"]?.let { arr ->
+                (arr as kotlinx.serialization.json.JsonArray).forEach { e ->
+                    val o = e.jsonObject
+                    val token = o.str("purchaseToken") ?: return@forEach
+                    out += Voided(token, o.str("orderId"), o.str("voidedTimeMillis")?.toLongOrNull() ?: 0)
+                }
+            }
+            page = body["tokenPagination"]?.jsonObject?.str("nextPageToken") ?: return out
+        }
+        return out
+    }
+
+    private fun JsonObject.str(k: String) = this[k]?.jsonPrimitive?.contentOrNull
+}
+
+/** Sends data messages to phones. Incoming calls use high priority so the phone rings even when the app is closed. */
+interface PushSender {
+    val configured: Boolean
+    fun send(token: String, data: Map<String, String>, ttlSeconds: Int, highPriority: Boolean)
+}
+
+object NoPush : PushSender {
+    override val configured = false
+    override fun send(token: String, data: Map<String, String>, ttlSeconds: Int, highPriority: Boolean) = Unit
+}
+
+class FcmSender(serviceAccountJson: String) : PushSender {
+    private val account = GoogleServiceAccount(serviceAccountJson, "https://www.googleapis.com/auth/firebase.messaging")
+    private val projectId = account.projectId
+    override val configured = projectId != null
+
+    override fun send(token: String, data: Map<String, String>, ttlSeconds: Int, highPriority: Boolean) {
+        if (!configured) return
+        val payload = kotlinx.serialization.json.buildJsonObject {
+            put("message", kotlinx.serialization.json.buildJsonObject {
+                put("token", kotlinx.serialization.json.JsonPrimitive(token))
+                put("data", kotlinx.serialization.json.JsonObject(data.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
+                put("android", kotlinx.serialization.json.buildJsonObject {
+                    put("priority", kotlinx.serialization.json.JsonPrimitive(if (highPriority) "HIGH" else "NORMAL"))
+                    put("ttl", kotlinx.serialization.json.JsonPrimitive("${ttlSeconds}s"))
+                })
+            })
+        }
+        val req = HttpRequest.newBuilder(URI("https://fcm.googleapis.com/v1/projects/$projectId/messages:send"))
+            .header("Authorization", "Bearer ${account.token()}").header("Content-Type", "application/json")
+            .timeout(Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.ofString(payload.toString())).build()
+        val res = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (res.statusCode() !in 200..299) log.warn("FCM send failed: {}", res.statusCode())
     }
 }
 

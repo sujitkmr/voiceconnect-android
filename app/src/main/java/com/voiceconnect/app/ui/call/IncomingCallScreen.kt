@@ -60,6 +60,8 @@ fun IncomingCallScreen(call: IncomingCall, onAccept: () -> Unit, onGone: () -> U
         }.getOrNull()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone?.isLooping = true
         runCatching { ringtone?.play() }
+        // The screen rings now, so the notification doesn't need to.
+        com.voiceconnect.app.push.CallNotifications.cancel(context, call.callId)
         onDispose { runCatching { ringtone?.stop() } }
     }
     // Stop ringing when the caller gives up or the call times out.
@@ -67,6 +69,7 @@ fun IncomingCallScreen(call: IncomingCall, onAccept: () -> Unit, onGone: () -> U
         while (true) {
             delay(3_000)
             val still = runCatching { container.calls.incoming().any { it.callId == call.callId } }.getOrDefault(true)
+            if (!still) com.voiceconnect.app.push.CallNotifications.cancel(context, call.callId)
             if (!still && !busy) { onGone(); break }
         }
     }
@@ -84,6 +87,14 @@ fun IncomingCallScreen(call: IncomingCall, onAccept: () -> Unit, onGone: () -> U
             Spacer(Modifier.height(20.dp))
             Text(call.callerName, color = Color.White, style = MaterialTheme.typography.headlineSmall)
             if (call.callerCity.isNotBlank()) Text(call.callerCity, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium)
+            val info = call.callerInfo
+            val facts = listOfNotNull(
+                if (info.isVerified) "Verified" else "Not verified",
+                if (info.isNewUser) "New member" else null,
+                when (info.callsWithYou) { 0 -> "First call with you"; 1 -> "1 call with you before"; else -> "${info.callsWithYou} calls with you before" },
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(facts.joinToString(" · "), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(12.dp))
             Text(
                 "Receiving calls is free. You can report or block during the call.",

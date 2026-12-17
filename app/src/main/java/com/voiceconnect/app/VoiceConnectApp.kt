@@ -17,6 +17,11 @@ class VoiceConnectApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        com.voiceconnect.app.push.PushSetup.init(this)
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { container.appInForeground = true }
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { container.appInForeground = false }
+        })
     }
 
     /** Small memory cache and a 50 MB disk cache keep scrolling smooth on 2–3 GB RAM phones. */

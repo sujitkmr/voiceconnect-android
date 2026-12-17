@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -150,5 +152,23 @@ fun StatusPill(online: Boolean) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (online) VcColors.Online else VcColors.Offline))
         Spacer(Modifier.width(6.dp))
         Text(if (online) "Online" else "Offline", style = MaterialTheme.typography.labelSmall, color = if (online) VcColors.Success else VcColors.TextSecondary)
+    }
+}
+
+/** Average caller rating, e.g. "★ 4.6 (12)". Nothing until someone has rated. */
+@Composable
+fun RatingTag(average: Double?, count: Int, showCount: Boolean = true) {
+    if (average == null || count == 0) return
+    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Filled.Star, contentDescription = null,
+            tint = VcColors.Gold, modifier = androidx.compose.ui.Modifier.size(16.dp),
+        )
+        androidx.compose.material3.Text(
+            " ${"%.1f".format(average)}" + if (showCount) " ($count)" else "",
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            color = VcColors.TextPrimary,
+            modifier = androidx.compose.ui.Modifier.semantics { contentDescription = "Rated ${"%.1f".format(average)} out of 5 by $count callers" },
+        )
     }
 }

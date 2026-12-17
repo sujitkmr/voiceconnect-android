@@ -5,6 +5,12 @@ import com.voiceconnect.core.model.CallDirection
 import com.voiceconnect.core.model.CallOutcome
 import com.voiceconnect.core.model.CallPermission
 import com.voiceconnect.core.model.CallRecord
+import com.voiceconnect.core.model.CallProblem
+import com.voiceconnect.core.model.EarningEntry
+import com.voiceconnect.core.model.EarningType
+import com.voiceconnect.core.model.EarningsSummary
+import com.voiceconnect.core.model.PayoutDetails
+import com.voiceconnect.core.domain.Payouts
 import com.voiceconnect.core.model.Profile
 import com.voiceconnect.core.model.TransactionStatus
 import com.voiceconnect.core.model.TransactionType
@@ -75,13 +81,24 @@ private fun Tx.call(id: String) = one("SELECT * FROM calls WHERE id = ?", id) {
     )
 }
 
-fun Services.startCall(user: Services.User, peerId: String): CallTicket = db.tx {
+fun Services.startCall(user: Services.User, peerId: String): CallTicket {
+    var ring: Map<String, String> = emptyMap()
+    var peerToken: String? = null
+    val ticket = db.tx {
     if (user.status != AccountStatus.ACTIVE) forbidden("Your account can't make calls right now.")
     if (peerId == user.id) bad()
-    if (user.gender != com.voiceconnect.core.model.Gender.MALE) forbidden("Only speakers can place calls. Listeners receive calls.")
+    if (!user.isCaller) forbidden("Only callers can place calls. Listeners receive calls.")
     val peer = userById(peerId)?.takeIf { it.status == AccountStatus.ACTIVE && !it.hidden } ?: notFound("This profile is no longer available.")
     if (blockedEitherWay(user.id, peerId)) notFound("This profile is no longer available.")
-    if (peer.gender != com.voiceconnect.core.model.Gender.FEMALE) forbidden("You can only call listeners.")
+    if (!peer.isListener) forbidden("You can only call listeners.")
+    if (config.requireListenerSelfie && peer.selfieStatus != VerificationStatus.VERIFIED) notFound("This profile is no longer available.")
+    val unanswered = query(
+        "SELECT end_reason FROM calls WHERE caller_id = ? AND callee_id = ? AND created_ms > ? ORDER BY created_ms DESC LIMIT ?",
+        user.id, peerId, clock() - Services.HOUR, config.unansweredCallLimit,
+    ) { it.getString(1) }
+    if (unanswered.size >= config.unansweredCallLimit && unanswered.all { it in setOf("DECLINED", "MISSED", "CANCELLED") }) {
+        throw ApiError(429, "${peer.displayName} hasn't picked up your last few calls. Please try again later.")
+    }
     if (!peer.privacy.availableForCalls) forbidden("${peer.displayName} isn't taking calls right now.")
     val allowed = when (peer.privacy.whoCanCallMe) {
         CallPermission.EVERYONE -> true
@@ -104,7 +121,22 @@ fun Services.startCall(user: Services.User, peerId: String): CallTicket = db.tx 
         "INSERT INTO calls(id, caller_id, callee_id, rate, grace, status, created_ms, caller_seen_ms) VALUES (?, ?, ?, ?, ?, 'RINGING', ?, ?)",
         id, user.id, peerId, peer.rate, config.graceSeconds, clock(), clock(),
     )
+    peerToken = peer.pushToken
+    ring = mapOf(
+        "type" to "incoming_call", "callId" to id, "callerId" to user.id, "callerName" to user.displayName,
+        "callerCity" to user.city, "callerAvatarUrl" to (avatarUrl(user.avatarId) ?: ""),
+    )
     CallTicket(id, peerId, peer.rate, balance, config.graceSeconds, rtc.token(id, 1), rtc.appIdOrEmpty, id, 1)
+    }
+    // High priority so the listener's phone rings with the app closed; useless after the ring timeout.
+    pushTo(peerToken, ring, (RING_TIMEOUT_MS / 1000).toInt(), true)
+    return ticket
+}
+
+/** Tells the listener's phone to stop ringing (answered elsewhere, cancelled or missed). */
+private fun Services.stopRinging(tx: Tx, callId: String, calleeId: String) {
+    val token = tx.one("SELECT push_token FROM users WHERE id = ?", calleeId) { it.getString(1) }
+    pushTo(token, mapOf("type" to "call_ended", "callId" to callId), 60, true)
 }
 
 fun Services.incomingCalls(user: Services.User): List<IncomingCall> = db.tx {
@@ -113,6 +145,18 @@ fun Services.incomingCalls(user: Services.User): List<IncomingCall> = db.tx {
            WHERE c.callee_id = ? AND c.status = 'RINGING' AND c.created_ms > ? ORDER BY c.created_ms DESC""",
         user.id, clock() - RING_TIMEOUT_MS,
     ) { IncomingCall(it.getString(1), it.getString(2), it.getString(4), avatarUrl(it.getString(5)), it.getString(6), it.getLong(3)) }
+        .map { it.copy(callerInfo = callerInfo(this, it.callerId, user.id)) }
+}
+
+/** What a listener sees before answering: verified, how new, and how many calls she's had with this caller. */
+private fun Services.callerInfo(tx: Tx, callerId: String, listenerId: String): com.voiceconnect.core.model.CallerInfo = with(tx) {
+    val caller = userById(callerId) ?: return com.voiceconnect.core.model.CallerInfo()
+    com.voiceconnect.core.model.CallerInfo(
+        isVerified = caller.selfieStatus == VerificationStatus.VERIFIED,
+        memberSinceEpochMs = caller.createdMs,
+        callsWithYou = long("SELECT COUNT(*) FROM calls WHERE caller_id = ? AND callee_id = ? AND connected_ms IS NOT NULL", callerId, listenerId).toInt(),
+        isNewUser = clock() - caller.createdMs < 7 * Services.DAY,
+    )
 }
 
 fun Services.acceptCall(user: Services.User, callId: String): CallTicket = db.tx {
@@ -125,6 +169,7 @@ fun Services.acceptCall(user: Services.User, callId: String): CallTicket = db.tx
 fun Services.declineCall(user: Services.User, callId: String) = db.tx {
     val c = call(callId)?.takeIf { it.callee == user.id } ?: notFound("This call has ended.")
     if (c.status == "RINGING") exec("UPDATE calls SET status = 'ENDED', ended_ms = ?, end_reason = 'DECLINED' WHERE id = ?", clock(), callId)
+    stopRinging(this, callId, c.callee)
 }
 
 /** Both sides send this every 10 seconds; it returns the server's view so each side learns about the other. */
@@ -162,6 +207,7 @@ private fun Services.settleRow(tx: Tx, c: CallRow, reason: String) {
         if (c.status == "RINGING") {
             val r = if (reason == "HANGUP") "CANCELLED" else reason
             exec("UPDATE calls SET status = 'ENDED', ended_ms = ?, end_reason = ? WHERE id = ?", now, r, c.id)
+            stopRinging(this, c.id, c.callee)
             if (r == "CANCELLED" || r == "MISSED") {
                 val caller = userById(c.caller)
                 notify(c.callee, "Missed call", "You missed a call from ${caller?.displayName ?: "someone"}.")
@@ -179,7 +225,13 @@ private fun Services.settleRow(tx: Tx, c: CallRow, reason: String) {
         )
         if (charge > 0) {
             val peer = userById(c.callee)
+            val caller = userById(c.caller)
             credit(c.caller, "call:${c.id}", -charge, "CALL_CHARGE", null, c.id, "Call with ${peer?.displayName ?: "a user"}")
+            // The listener earns a fixed amount per chip spent, fixed when the call is settled.
+            earn(
+                now, c.callee, "earn:${c.id}", Payouts.earningPaise(charge, config.payoutPaisePerChip), EarningType.CALL_EARNING, c.id,
+                "Call with ${caller?.displayName ?: "a caller"} · ${(seconds + 59) / 60} min",
+            )
         }
     }
 }
@@ -206,6 +258,139 @@ fun Services.sweepCalls() = db.tx {
 
 fun Services.callStatus(user: Services.User, callId: String): CallStatusDto = db.tx {
     status(call(callId)?.takeIf { it.caller == user.id || it.callee == user.id } ?: notFound())
+}
+
+// ---------------------------------------------------------------- feedback
+
+/** Caller's rating (1-5) and/or a problem report for a call. Sending again updates it. */
+fun Services.callFeedback(user: Services.User, callId: String, r: CallFeedbackRequest) = db.tx {
+    val c = call(callId)?.takeIf { it.caller == user.id || it.callee == user.id } ?: notFound("Call not found.")
+    if (c.status != "ENDED") bad("You can rate a call once it has ended.")
+    val rating = r.rating?.also { if (it !in 1..5) bad("Pick 1 to 5 stars") }
+    if (rating != null && c.caller != user.id) forbidden("Only the caller rates a call.")
+    if (rating != null && c.connectedMs == null) bad("This call didn't connect, so there's nothing to rate.")
+    val problem = r.problem?.let { p -> CallProblem.entries.firstOrNull { it.name == p } ?: bad("Pick what went wrong") }
+    insertIgnore(
+        "INSERT INTO call_feedback(call_id, caller_id, callee_id, created_ms) VALUES (?, ?, ?, ?)", callId, c.caller, c.callee, clock(),
+    )
+    if (rating != null) exec("UPDATE call_feedback SET rating = ? WHERE call_id = ?", rating, callId)
+    if (problem != null) {
+        exec("UPDATE call_feedback SET problem = ?, note = ?, status = 'OPEN' WHERE call_id = ?", problem.name, r.note.take(500), callId)
+        notify(user.id, "We got your report", "Thanks for telling us about this call. Our team will check it and reply within 2 days.")
+    }
+    Unit
+}
+
+// ---------------------------------------------------------------- earnings and payouts
+
+fun Tx.earningsBalance(uid: String): Long = long("SELECT COALESCE(SUM(amount_paise), 0) FROM earnings WHERE user_id = ?", uid)
+
+/** Idempotent per [idemKey], like the chip ledger. */
+fun Tx.earn(now: Long, uid: String, idemKey: String, paise: Long, type: EarningType, reference: String, description: String): Boolean =
+    insertIgnore(
+        "INSERT INTO earnings(id, user_id, idem_key, amount_paise, type, reference, description, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        Crypto.id(), uid, idemKey, paise, type.name, reference.take(300), description.take(200), now,
+    )
+
+fun Services.earnings(user: Services.User): EarningsSummary = db.tx {
+    if (!user.isListener) forbidden("Only listeners earn.")
+    val u = userById(user.id)!!
+    EarningsSummary(
+        availablePaise = earningsBalance(u.id),
+        lifetimePaise = long("SELECT COALESCE(SUM(amount_paise), 0) FROM earnings WHERE user_id = ? AND type IN ('CALL_EARNING', 'CALL_REFUND_REVERSAL')", u.id),
+        pendingPayoutPaise = long("SELECT COALESCE(SUM(amount_paise), 0) FROM payouts WHERE user_id = ? AND status = 'REQUESTED'", u.id),
+        paisePerChip = config.payoutPaisePerChip,
+        minPayoutPaise = config.minPayoutPaise,
+        payoutDetails = if (u.payoutUpi != null) PayoutDetails(u.payoutName.orEmpty(), u.payoutUpi, Payouts.maskPan(u.payoutPan.orEmpty())) else null,
+        idVerified = u.idStatus == VerificationStatus.VERIFIED,
+    )
+}
+
+fun Services.earningsHistory(user: Services.User, cursor: String?, limit: Int): PageDto<EarningEntry> = db.tx {
+    if (!user.isListener) forbidden("Only listeners earn.")
+    val size = limit.coerceIn(1, 50)
+    val offset = cursor?.toIntOrNull() ?: 0
+    val rows = query(
+        """SELECT e.*, p.status AS pstatus, p.reference AS pref FROM earnings e LEFT JOIN payouts p ON e.type = 'PAYOUT' AND p.id = e.reference
+           WHERE e.user_id = ? ORDER BY e.created_ms DESC, e.id LIMIT ? OFFSET ?""",
+        user.id, size + 1, offset,
+    ) {
+        EarningEntry(
+            it.getString("id"), EarningType.valueOf(it.getString("type")), it.getLong("amount_paise"), it.getLong("created_ms"),
+            it.getString("description"), it.getString("pstatus").orEmpty(), it.getString("pref").orEmpty(),
+        )
+    }
+    PageDto(rows.take(size), if (rows.size > size) (offset + size).toString() else null)
+}
+
+fun Services.savePayoutDetails(user: Services.User, r: PayoutDetailsRequest): EarningsSummary {
+    db.tx {
+        if (!user.isListener) forbidden("Only listeners earn.")
+        com.voiceconnect.core.domain.Validators.nameError(r.legalName)?.let { bad("Enter the name on your bank account") }
+        Payouts.upiError(r.upiId)?.let { bad(it) }
+        Payouts.panError(r.pan)?.let { bad(it) }
+        exec(
+            "UPDATE users SET payout_name = ?, payout_upi = ?, payout_pan = ? WHERE id = ?",
+            r.legalName.trim(), r.upiId.trim().lowercase(), Payouts.normalisePan(r.pan), user.id,
+        )
+        audit("payout_details_saved", user.id, null)
+    }
+    return earnings(user)
+}
+
+/** Moves the whole available balance into a payout request. An admin pays it by UPI and marks it paid. */
+fun Services.requestPayout(user: Services.User): EarningsSummary {
+    db.tx {
+        if (!user.isListener) forbidden("Only listeners earn.")
+        val u = userById(user.id)!!
+        if (u.status != AccountStatus.ACTIVE) forbidden("Your account can't withdraw right now.")
+        val available = earningsBalance(u.id)
+        Payouts.requestError(available, config.minPayoutPaise, u.payoutUpi != null && u.payoutPan != null, u.idStatus == VerificationStatus.VERIFIED)
+            ?.let { bad(it) }
+        if (long("SELECT COUNT(*) FROM payouts WHERE user_id = ? AND status = 'REQUESTED'", u.id) > 0) {
+            bad("You already have a withdrawal in progress. You can ask again once it's paid.")
+        }
+        val id = Crypto.id()
+        exec(
+            "INSERT INTO payouts(id, user_id, amount_paise, legal_name, upi_id, pan, status, created_ms, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 'REQUESTED', ?, ?)",
+            id, u.id, available, u.payoutName.orEmpty(), u.payoutUpi!!, u.payoutPan!!, clock(), clock(),
+        )
+        earn(clock(), u.id, "payout:$id", -available, EarningType.PAYOUT, id, "Withdrawal to ${u.payoutUpi}")
+        notify(u.id, "Withdrawal requested", "${Payouts.rupees(available)} will reach ${u.payoutUpi} within 3 working days.")
+        audit("payout_requested", u.id, available.toString())
+    }
+    return earnings(user)
+}
+
+// ---------------------------------------------------------------- Play refunds
+
+/**
+ * Takes back chips for purchases Google refunded or charged back, so nobody keeps talk time they got their money back for.
+ * The balance can go below zero; the user then can't call until they recharge.
+ */
+fun Services.reverseVoidedPurchases(force: Boolean = false): Int {
+    val now = clock()
+    val last = db.tx { one("SELECT v FROM kv WHERE k = 'play_voided_checked_ms'") { it.getString(1).toLong() } } ?: (now - 30L * Services.DAY)
+    if (!force && now - last < 30 * 60_000L) return 0
+    val voided = play.voidedSince(last - 60 * 60_000L) // overlap an hour; reversals are idempotent
+    var reversed = 0
+    db.tx {
+        voided.forEach { v ->
+            val original = one("SELECT user_id, delta, reference FROM ledger WHERE idem_key = ?", "play:${v.purchaseToken}") {
+                Triple(it.getString(1), it.getInt(2), it.getString(3))
+            } ?: return@forEach
+            val (uid, chips, ref) = original
+            if (credit(uid, "void:${v.purchaseToken}", -chips, "REFUND", null, v.orderId ?: ref, "Purchase refunded by Google Play")) {
+                reversed++
+                notify(uid, "Purchase refunded", "Google Play refunded a purchase, so its $chips chips were removed from your wallet.")
+                audit("play_voided", uid, v.orderId)
+            }
+        }
+        if (one("SELECT v FROM kv WHERE k = 'play_voided_checked_ms'") { it.getString(1) } == null) {
+            exec("INSERT INTO kv(k, v) VALUES ('play_voided_checked_ms', ?)", now.toString())
+        } else exec("UPDATE kv SET v = ? WHERE k = 'play_voided_checked_ms'", now.toString())
+    }
+    return reversed
 }
 
 fun Services.history(user: Services.User, cursor: String?, limit: Int): PageDto<CallRecord> = db.tx {

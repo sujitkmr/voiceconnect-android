@@ -1,6 +1,6 @@
 # VoiceConnect Privacy Policy
 
-Effective date: {{EFFECTIVE_DATE}} · Version 2026-12-11
+Effective date: {{EFFECTIVE_DATE}} · Version 2026-12-17
 
 This policy explains what personal data VoiceConnect collects, why, how long we keep it, and the choices you have. VoiceConnect is operated by {{COMPANY_LEGAL_NAME}}, {{REGISTERED_ADDRESS}}, India ("we", "us").
 
@@ -15,11 +15,15 @@ VoiceConnect is only for people aged 18 and over.
 - Profile photo, About me, languages and interests
 - Verification selfie and, if you choose, an ID document image
 - Reports you send about other users, and any details you add
+- Listeners only, to pay you: name on your bank account, UPI ID and PAN, and ID document image
+- Ratings and call-problem reports you send
 
 ### Created when you use the app
 - Call records: who you called, when, how long, and chips charged. We do not record or store the audio of calls
 - Purchase records: product, price, order ID and status. Payment card, UPI and bank details are handled by Google Play or our payment partner and are never sent to us
 - Favourites, blocks, privacy settings and notification settings
+- A push notification token from Google Firebase Cloud Messaging, so your phone can ring for calls and show notifications
+- Listeners: earnings per call, withdrawals and their payment references
 - Basic technical data on our servers: IP address, app version, device model and Android version, and error logs, used to keep the service secure and working
 
 ### We do not collect
@@ -31,6 +35,7 @@ VoiceConnect is only for people aged 18 and over.
 - To run your account and sign you in (contract)
 - To show your profile to other users and connect calls (contract)
 - To charge calls and process purchases, refunds and tax records (contract and legal obligation)
+- To pay listeners' earnings and keep the tax records the law requires, including PAN (contract and legal obligation)
 - To verify that you are an adult and a real person, and to keep the community safe: reviewing reports, removing content and accounts that break the rules, and preventing fraud (legitimate use and legal obligation)
 - To send service notifications you have turned on
 

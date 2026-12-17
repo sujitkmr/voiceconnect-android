@@ -15,8 +15,8 @@ android {
         minSdk = 26
         // Google Play requires new apps and updates to target API 36 (Android 16) from 31 Aug 2026.
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3.2"
+        versionCode = 10
+        versionName = "1.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
@@ -24,6 +24,13 @@ android {
         buildConfigField("String", "TERMS_URL", "\"https://voiceconnect.example/terms\"")
         buildConfigField("String", "DELETE_ACCOUNT_URL", "\"https://voiceconnect.example/delete-account\"")
         buildConfigField("String", "SUPPORT_EMAIL", "\"support@voiceconnect.example\"")
+        // Firebase Cloud Messaging for incoming-call push. Set with -PfirebaseAppId=... etc. (CI reads repository variables).
+        // Empty = no push: calls ring only while the app is open.
+        fun prop(name: String) = (project.findProperty(name) as String?).orEmpty()
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${prop("firebaseAppId")}\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${prop("firebaseApiKey")}\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${prop("firebaseProjectId")}\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${prop("firebaseSenderId")}\"")
         // Turn on only after enrolment in Play's user choice billing programme for India is approved.
         buildConfigField("boolean", "USER_CHOICE_BILLING_ENABLED", "false")
     }
@@ -37,11 +44,19 @@ android {
             buildConfigField("boolean", "DEMO_BACKEND", "true")
             buildConfigField("String", "DEMO_OTP_HINT", "\"123456\"")
             buildConfigField("String", "API_BASE_URL", "\"https://localhost.invalid/\"")
+            // Test-only Voice test screen (Profile > Voice test): two phones talk over Agora with no server.
+            // Agora App IDs aren't secret; the certificate is, and never goes in the app.
+            val agoraTestAppId = (project.findProperty("agoraTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"
+            buildConfigField("String", "AGORA_TEST_APP_ID", "\"$agoraTestAppId\"")
+            // Phones are arm64; the emulator test passes -PdemoAbis=x86_64. One ABI keeps the APK small.
+            val demoAbis = (project.findProperty("demoAbis") as String?)?.takeIf { it.isNotBlank() } ?: "arm64-v8a"
+            ndk { abiFilters += demoAbis.split(",").map { it.trim() } }
         }
         create("prod") {
             dimension = "backend"
             buildConfigField("boolean", "DEMO_BACKEND", "false")
             buildConfigField("String", "DEMO_OTP_HINT", "\"\"")
+            buildConfigField("String", "AGORA_TEST_APP_ID", "\"\"")
             // Set with -PapiBaseUrl=https://<your-server>/v1/ (CI reads the API_BASE_URL repository variable).
             val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?)?.takeIf { it.isNotBlank() } ?: "https://api.voiceconnect.example/v1/"
             buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
@@ -98,17 +113,22 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.billing.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
-    "prodImplementation"(libs.agora.voice)
+    implementation(libs.agora.voice)
     debugImplementation(libs.okhttp.logging)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     debugImplementation(libs.compose.ui.test.manifest)
 }

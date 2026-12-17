@@ -62,10 +62,17 @@ class AppContainer(context: Context) {
     val calls: CallRepository = backend
     val safety: SafetyRepository = backend
     val notifications: NotificationRepository = backend
+    val earnings: com.voiceconnect.app.data.EarningsRepository = backend
 
     val callEngine: CallEngine = FlavorModule.callEngine(context, appScope)
 
     val billing = BillingManager(context, wallet, appScope) { userId }
+
+    /** A call to show, from a push or a tap on the call notification. true = the user already tapped Answer. */
+    val pendingIncoming = kotlinx.coroutines.flow.MutableStateFlow<Pair<com.voiceconnect.app.data.IncomingCall, Boolean>?>(null)
+
+    /** Set by the app's process lifecycle; a push for a call rings in-app when true, by notification when false. */
+    @Volatile var appInForeground: Boolean = false
 
     /**
      * Signs out on this device: optionally revokes the token on the server, deletes the saved login,

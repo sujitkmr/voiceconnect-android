@@ -27,11 +27,18 @@ jobs:
         run: ./gradlew :app:assembleDemoDebug
       - name: Build live (prod) debug APK
         # API_BASE_URL is a repository variable: Settings > Secrets and variables > Actions > Variables.
-        run: ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+        # Firebase values are repository variables too (Firebase console > Project settings > Your apps).
+        run: >
+          ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+          -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
+          -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
-        run: ./gradlew :app:bundleProdRelease -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+        run: >
+          ./gradlew :app:bundleProdRelease -PapiBaseUrl="${{ vars.API_BASE_URL }}"
+          -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
+          -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - uses: actions/upload-artifact@v4
         with:
           name: voiceconnect-apks
@@ -57,6 +64,58 @@ jobs:
           cp app/build/outputs/apk/prod/debug/*.apk "$LIVE"
           if [ "${{ github.event_name }}" = "push" ]; then TAG="build-${{ github.run_number }}"; else TAG="pr${{ github.event.pull_request.number }}-build-${{ github.run_number }}"; fi
           gh release create "$TAG" "$DEMO" "$LIVE" \
-            --target "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --target "${{ github.event.pull_request.base.sha || github.sha }}" \
             --title "VC v$V ($TAG)" \
             --notes "Demo APK: sample data, login code 123456. Live APK: talks to the server at '${{ vars.API_BASE_URL }}'." --prerelease
+
+  e2e:
+    # Runs the demo app on an Android 14 emulator through both launch flows and saves screenshots.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Free disk space for the emulator
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build test APKs
+        run: ./gradlew :app:assembleDemoDebug :app:assembleDemoDebugAndroidTest -PdemoAbis=x86_64
+      - name: Run flows on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disk-size: 4096M
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            ./gradlew :app:connectedDemoDebugAndroidTest -PdemoAbis=x86_64 || echo "E2E_FAILED=1" >> "$GITHUB_ENV"
+      - name: Show test failures
+        if: always()
+        run: |
+          find app/build/outputs/androidTest-results -name '*.xml' -exec grep -A40 '<failure' {} \; | head -200 || true
+      - name: Publish screenshots and report
+        if: always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out && (find app/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} out/ \; || true)
+          ls out
+          (cd out && zip -qr ../e2e-screenshots.zip . ) || true
+          (cd app/build/reports/androidTests/connected && zip -qr ../../../../../e2e-report.zip . ) || true
+          TAG="e2e-${{ github.event.pull_request.number || 'main' }}-${{ github.run_number }}"
+          gh release create "$TAG" e2e-*.zip --target "${{ github.event.pull_request.base.sha || github.sha }}" \
+            --title "E2E ${TAG}" --notes "Emulator run of the demo flows. Failed: ${E2E_FAILED:-0}" --prerelease || true
+      - name: Fail if flows failed
+        run: test -z "$E2E_FAILED"

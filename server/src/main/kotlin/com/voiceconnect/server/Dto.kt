@@ -19,8 +19,13 @@ fun notFound(msg: String = "This item is no longer available."): Nothing = throw
 @Serializable data class FirebaseLoginRequest(val idToken: String)
 @Serializable data class BasicsRequest(val fullName: String, val dateOfBirth: String, val city: String = "", val state: String = "")
 @Serializable data class DetailsRequest(val languages: List<String>, val bio: String = "", val interests: List<String> = emptyList())
-/** Sign-up choice, locked once set. [ratePerMinute] is required for women (listeners). */
-@Serializable data class RoleRequest(val gender: String, val ratePerMinute: Int? = null)
+/**
+ * Sign-up choice, locked once set: role is LISTENER or CALLER. [ratePerMinute] is used for listeners.
+ * [gender] is accepted only from v1.3 apps (FEMALE meant listener) and is not stored.
+ */
+@Serializable data class RoleRequest(val role: String? = null, val ratePerMinute: Int? = null, val gender: String? = null)
+@Serializable data class PayoutDetailsRequest(val legalName: String, val upiId: String, val pan: String)
+@Serializable data class CallFeedbackRequest(val rating: Int? = null, val problem: String? = null, val note: String = "")
 @Serializable data class RateRequest(val ratePerMinute: Int)
 @Serializable data class ConsentRequest(val legalVersion: String, val acceptedTerms: Boolean, val acceptedPrivacy: Boolean, val acceptedGuidelines: Boolean)
 @Serializable data class PlayPurchaseRequest(val productId: String, val purchaseToken: String, val orderId: String? = null)
@@ -68,6 +73,7 @@ data class IncomingCall(
     val callerAvatarUrl: String?,
     val callerCity: String,
     val createdAtEpochMs: Long,
+    val callerInfo: com.voiceconnect.core.model.CallerInfo = com.voiceconnect.core.model.CallerInfo(),
 )
 
 /** Server view of a call, polled by both sides to learn when the other answered or hung up. */

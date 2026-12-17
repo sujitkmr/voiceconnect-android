@@ -8,4 +8,7 @@
     <string name="call_ongoing">Call in progress</string>
     <string name="call_ongoing_with">On a call with %1$s</string>
     <string name="end_call">End call</string>
+    <string name="incoming_channel_name">Incoming calls</string>
+    <string name="incoming_channel_desc">Rings when someone calls you</string>
+    <string name="incoming_call_text">Incoming voice call</string>
 </resources>

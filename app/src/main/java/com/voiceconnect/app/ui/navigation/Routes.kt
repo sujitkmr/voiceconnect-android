@@ -9,8 +9,10 @@ import kotlinx.serialization.Serializable
 @Serializable object AboutYouRoute
 
 @Serializable object HomeRoute
+@Serializable object VoiceTestRoute
 @Serializable object CallsRoute
 @Serializable object WalletRoute
+@Serializable object EarningsRoute
 @Serializable object SafetyRoute
 
 @Serializable object NotificationsRoute
@@ -22,8 +24,11 @@ import kotlinx.serialization.Serializable
     val callerName: String,
     val callerAvatarUrl: String? = null,
     val callerCity: String = "",
+    val callerVerified: Boolean = false,
+    val callerIsNew: Boolean = false,
+    val callsWithYou: Int = 0,
 )
-@Serializable data class CallSummaryRoute(val peerId: String, val peerName: String, val seconds: Int, val chips: Int, val balance: Int)
+@Serializable data class CallSummaryRoute(val callId: String, val peerId: String, val peerName: String, val seconds: Int, val chips: Int, val balance: Int)
 @Serializable object TransactionsRoute
 @Serializable object BlockedRoute
 @Serializable object ReportsRoute

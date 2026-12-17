@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -74,6 +75,8 @@ import com.voiceconnect.core.model.Language
 import com.voiceconnect.core.model.PrivacySettings
 import com.voiceconnect.core.model.VerificationStatus
 import com.voiceconnect.core.safety.ContentScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -89,6 +92,7 @@ fun MyProfileScreen(
     onLegal: (LegalDoc) -> Unit,
     onDelete: () -> Unit,
     onLoggedOut: () -> Unit,
+    onVoiceTest: () -> Unit = {},
 ) {
     val container = appContainer()
     val me by container.profile.me.collectAsStateWithLifecycle()
@@ -135,12 +139,12 @@ fun MyProfileScreen(
                 if (p?.status == AccountStatus.SUSPENDED) {
                     InfoStrip(Icons.Outlined.Lock, "Your account is suspended after a safety review, so you can't make or receive calls. Write to ${BuildConfig.SUPPORT_EMAIL} if you think this is a mistake.")
                 }
-                me?.gender?.let { g ->
+                me?.role?.let { r ->
                     SettingRow(
                         Icons.Outlined.Person,
-                        if (g == com.voiceconnect.core.model.Gender.FEMALE) "Listener" else "Speaker",
-                        subtitle = "${g.label}, set at sign-up and can't be changed" +
-                            if (g == com.voiceconnect.core.model.Gender.FEMALE) " · ${me?.ratePerMinuteChips} chips/min" else "",
+                        r.label,
+                        subtitle = "Set at sign-up and can't be changed" +
+                            if (r == com.voiceconnect.core.model.UserRole.LISTENER) " · ${me?.ratePerMinuteChips} chips/min" else "",
                     )
                 }
                 SettingRow(Icons.Outlined.Edit, "Edit profile", subtitle = "Languages, about me, interests", onClick = onEdit)
@@ -154,6 +158,9 @@ fun MyProfileScreen(
                     },
                     onClick = onVerify,
                 )
+                if (BuildConfig.AGORA_TEST_APP_ID.isNotBlank()) {
+                    SettingRow(Icons.Outlined.Phone, "Voice test", subtitle = "Test a real call between two phones", onClick = onVoiceTest)
+                }
                 SettingRow(Icons.AutoMirrored.Outlined.HelpOutline, "Help and support", subtitle = "Common questions and contact", onClick = onHelp)
                 SettingRow(Icons.Outlined.Lock, "Privacy and calls", subtitle = "Who can call me, online status, notifications", onClick = onPrivacy)
                 SettingRow(Icons.Outlined.Policy, "Privacy Policy", onClick = { onLegal(LegalDoc.PRIVACY) })
@@ -180,7 +187,8 @@ fun MyProfileScreen(
                 confirmLogout = false
                 scope.launch {
                     container.endSession(notifyServer = true)
-                    onLoggedOut()
+                    // Navigation must happen on the main thread, whichever thread the session clear resumed on.
+                    withContext(Dispatchers.Main.immediate) { onLoggedOut() }
                 }
             },
             onDismiss = { confirmLogout = false },
