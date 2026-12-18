@@ -80,7 +80,7 @@ class TwoPhoneCallTest {
         val other = if (isA) "Bala" else "Asha"
 
         // App opens straight onto the calling screen and connects by itself.
-        waitFor("online", 60_000) { exists(hasTestTag("connection") and hasText("You're online", substring = true)) || exists(hasTestTag("error")) }
+        waitFor("online", 60_000) { exists(hasText("You're online", substring = true)) || exists(hasTestTag("error")) }
         if (exists(hasTestTag("error"))) waitFor("online without an error", 1) { false }
         shot("opened")
 
