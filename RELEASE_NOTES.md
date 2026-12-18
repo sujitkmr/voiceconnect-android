@@ -3,8 +3,12 @@
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
 ## v2.0.3 (2026-12-18)
-- "Invalid token" fix: paste your Agora App Certificate on the error card and tap Connect (saved on the phone)
+- "Invalid token" fixed: your App Certificate is built in, so the app connects on its own
+- Error card has an App Certificate box as a fallback (saved on the phone)
 - Clearer error messages (no more "Testing mode" advice)
+- Fixed: voice didn't start after answering (Agora Signaling "lite" library)
+- Fixed: crash right after answering a call
+- Verified on two emulators: see each other, availability switch, decline, answer + voice connected, hang up, no answer / missed call
 
 ## v2.0.2 (2026-12-18)
 - Works with your existing Agora App ID (project with tokens): the app makes its own tokens
