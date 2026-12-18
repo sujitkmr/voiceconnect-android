@@ -2,6 +2,18 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.0.0 (2026-12-18) – fresh start: simple 1-to-1 calling (VC-v2.0.0.apk)
+- New lean app, earlier features parked
+- Opens straight onto one screen: no login, signup or setup
+- You: your name (tap to change) and an "Available for calls" switch
+- Other person: Available, In a call, Not taking calls or Offline, updated live
+- Either phone can call and either can answer
+- Calling (ringback), Incoming (ring + vibrate, Accept or Decline), Connected (timer, Mute, Speaker, Hang up), Ended (says why)
+- No answer after 30 s; busy phones decline automatically; both calling at once joins one call
+- Mic stays on with the screen off during a call
+- Phones and tablets, portrait and landscape
+- Only reachable while the app is open (no server or push)
+
 ## v1.5.0 (2026-12-17)
 - Simple caller journey, modelled on the shared screenshots
 - Login: one screen, +91 number, Get OTP; Google number picker fills it in one tap

@@ -3,20 +3,20 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Light test app: two phones find each other and talk over Agora, with no server.
-// Each install gets a UUID; Agora Signaling (RTM) carries "who is online" and the call invite; Agora RTC carries the voice.
+// VoiceConnect 1-to-1: one screen, no login. Both phones see each other and either can call.
+// Each install gets a random ID; Agora Signaling carries presence and call messages, Agora Voice carries audio.
 android {
-    namespace = "com.voiceconnect.calltest"
+    namespace = "com.voiceconnect.simple"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "com.voiceconnect.calltest"
+        applicationId = "com.voiceconnect.simple"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.6.0"
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Agora App ID of a project in "Testing mode: APP ID" with Signaling enabled. Can also be typed in the app.
         val appId = (project.findProperty("agoraCallTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"
@@ -43,6 +43,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
