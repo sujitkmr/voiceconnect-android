@@ -33,7 +33,7 @@ jobs:
           -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
           -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - name: Build VoiceConnect 1-to-1 APK (one screen, no login)
-        run: ./gradlew :simplecall:assembleRelease -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
+        run: ./gradlew :simplecall:assembleRelease -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
@@ -149,7 +149,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build APKs
-        run: ./gradlew :simplecall:assembleDebug :simplecall:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
+        run: ./gradlew :simplecall:assembleDebug :simplecall:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}"
       - name: Run side ${{ matrix.side }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -162,7 +162,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
           script: |
-            ./gradlew :simplecall:connectedDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -Pandroid.testInstrumentationRunnerArguments.side=${{ matrix.side }} -Pandroid.testInstrumentationRunnerArguments.room=vc-ci-${{ github.run_id }}-${{ github.run_attempt }} || echo "CALL_FAILED=1" >> "$GITHUB_ENV"
+            ./gradlew :simplecall:connectedDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}" -Pandroid.testInstrumentationRunnerArguments.side=${{ matrix.side }} -Pandroid.testInstrumentationRunnerArguments.room=vc-ci-${{ github.run_id }}-${{ github.run_attempt }} || echo "CALL_FAILED=1" >> "$GITHUB_ENV"
             adb logcat -d -s SimpleCall:I > call-${{ matrix.side }}.log || true
       - name: Show result
         if: always()

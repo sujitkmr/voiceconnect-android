@@ -11,6 +11,7 @@ import android.os.Vibrator
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.voiceconnect.core.call.AgoraToken
 import com.voiceconnect.core.call.CallEffect
 import com.voiceconnect.core.call.CallPhase
 import com.voiceconnect.core.call.CallSignal
@@ -116,11 +117,6 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    init {
-        publishPeople()
-        connect()
-    }
-
     // ---------- You ----------
 
     fun setMyName(v: String) {
@@ -164,6 +160,14 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
+        override fun onTokenPrivilegeWillExpire(channelName: String?) {
+            if (!hasCert) return
+            rtm?.renewToken(AgoraToken.rtm(_state.value.appId, cert, myId), object : ResultCallback<Void> {
+                override fun onSuccess(p0: Void?) { log("Signaling token renewed") }
+                override fun onFailure(e: ErrorInfo?) { log("Token renew failed: ${e?.errorCode}") }
+            })
+        }
+
         override fun onConnectionStateChanged(channelName: String?, state: RtmConstants.RtmConnectionState?, reason: RtmConstants.RtmConnectionChangeReason?) {
             log("Signaling: $state ($reason)")
             viewModelScope.launch {
@@ -188,14 +192,22 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val client = RtmClient.create(RtmConfig.Builder(appId, myId).eventListener(listener).presenceTimeout(10).build())
             rtm = client
-            // Testing-mode projects accept the App ID or an empty string as the token.
-            login(client, appId) { ok -> if (ok) joinRoom() else login(client, "") { ok2 -> if (ok2) joinRoom() else failConnect(lastError) } }
+            if (hasCert) {
+                // Project with tokens: the app signs its own token with the built-in App Certificate.
+                login(client, AgoraToken.rtm(appId, cert, myId)) { ok -> if (ok) joinRoom() else failConnect(lastError) }
+            } else {
+                // Testing-mode projects accept the App ID or an empty string as the token.
+                login(client, appId) { ok -> if (ok) joinRoom() else login(client, "") { ok2 -> if (ok2) joinRoom() else failConnect(lastError) } }
+            }
         } catch (t: Throwable) {
             failConnect("Couldn't start: ${t.message}")
         }
     }
 
     private var lastError = ""
+    private val cert = BuildConfig.AGORA_APP_CERT
+    /** The certificate only belongs to the App ID it was built with. */
+    private val hasCert get() = AgoraToken.isCertificate(cert) && _state.value.appId == BuildConfig.AGORA_APP_ID
 
     private fun login(client: RtmClient, token: String, done: (Boolean) -> Unit) {
         client.login(token, object : ResultCallback<Void> {
@@ -214,7 +226,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 connection = Connection.FAILED,
-                error = "Can't reach the calling service ($why). The Agora project must be in \"Testing mode: APP ID\" with Signaling turned on.",
+                error = if (hasCert) "Can't reach the calling service ($why). Check that Signaling is turned on for this Agora project."
+                else "Can't reach the calling service ($why). The Agora project must be in \"Testing mode: APP ID\" with Signaling turned on.",
             )
         }
     }
@@ -423,7 +436,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 publishMicrophoneTrack = true
                 autoSubscribeAudio = true
             }
-            val rc = e.joinChannel(null, channel, 0, options)
+            val token = if (hasCert) AgoraToken.rtc(_state.value.appId, cert, channel) else null
+            val rc = e.joinChannel(token, channel, 0, options)
             if (rc < 0) { log("joinChannel failed $rc"); apply(machine.onVoiceFailed()) }
         } catch (t: Throwable) {
             log("Voice start failed: ${t.message}")
@@ -517,6 +531,12 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         rtc?.let { RtcEngine.destroy() }
         rtc = null
         releaseRtm()
+    }
+
+    // Last in the class: properties are set up in order, so connect only after the listeners above exist.
+    init {
+        publishPeople()
+        connect()
     }
 
     private companion object { const val TAG = "SimpleCall" }

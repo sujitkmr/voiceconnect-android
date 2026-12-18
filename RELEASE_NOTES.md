@@ -2,6 +2,10 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.0.2 (2026-12-18)
+- Works with your existing Agora App ID (project with tokens): the app makes its own tokens
+- For testing only: the certificate is inside the APK
+
 ## v2.0.1 (2026-12-18)
 - Smaller APK: unused code and resources removed (release build)
 
