@@ -70,7 +70,8 @@ jobs:
       - name: Firebase settings for phone OTP (optional)
         env:
           GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
+        run: |
+          if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
       - name: Build VoiceConnect 1-to-1 APK
         run: ./gradlew :simplecall:assembleRelease -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}"
       - name: Lint
@@ -197,7 +198,8 @@ jobs:
       - name: Firebase settings for phone OTP (optional)
         env:
           GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
+        run: |
+          if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
       - name: Build APKs
         run: ./gradlew :simplecall:assembleDebug :simplecall:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}"
       - name: Run side ${{ matrix.side }}
