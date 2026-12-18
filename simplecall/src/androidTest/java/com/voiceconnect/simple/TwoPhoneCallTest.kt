@@ -106,7 +106,8 @@ class TwoPhoneCallTest {
             shot("switched-off")
             waitFor("A acknowledges") { peerIs("AWAY") }
             click("available")
-            waitFor("A available again") { peerIs("AVAILABLE") }
+            // A may already be calling by the time we look (then it shows "In a call", not "Available").
+            waitFor("A available again (or already calling)") { peerIs("AVAILABLE") || exists(hasTestTag("accept")) }
         }
 
         // 2. A calls B, B declines.
