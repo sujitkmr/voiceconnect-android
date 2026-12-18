@@ -1,5 +1,7 @@
 package com.voiceconnect.simple
 
+import android.provider.Settings
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -38,7 +41,12 @@ fun AvatarPicture(id: String, size: Dp, modifier: Modifier = Modifier, animated:
     val lift = with(LocalDensity.current) { (size.toPx() * 0.04f) }
     var scale = 1f
     var dy = 0f
-    if (animated) {
+    // Respect "Remove animations" (animator scale 0); test emulators also run with it.
+    val ctx = LocalContext.current
+    val motionOn = androidx.compose.runtime.remember {
+        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+    if (animated && motionOn) {
         val t = rememberInfiniteTransition(label = "avatar")
         val f by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "float")
         scale = 1f + 0.035f * f
