@@ -2,6 +2,50 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.2.0 (2026-12-18) – profile choice and onboarding (VC-v2.2.0.apk)
+- Phone OTP login first (Firebase); skipped until the Firebase project is connected
+- Choose your profile: Male or Female cards with animated avatars
+- Male: username + languages, avatar, Safety & Respect pledge, then Home
+- Female: on-phone face check (no photo saved or uploaded), avatar, username + languages, pledge, then Home
+- Pledge must be accepted; onboarding never repeats once finished, and resumes where it stopped
+- 16 original illustrated avatars (no real photos anywhere); change avatar from Home
+- Avatars and languages show on Home cards and call screens
+- Calling unchanged; others see you only after setup
+- New fixed signing key: uninstall the old app once, then future APKs update in place
+- Light: avatars 128 KB, face check uses Android's built-in detector
+
+## v2.1.0 (2026-12-18)
+- App Certificate removed from the app: a small token server (Cloudflare Worker) signs Agora tokens
+- Error card: App ID + Try again only
+
+## v2.0.3 (2026-12-18) – STABLE (commit d38c7b4)
+- Marked stable by the owner after two-phone calling worked on real phones
+- "Invalid token" fixed: your App Certificate is built in, so the app connects on its own
+- Error card has an App Certificate box as a fallback (saved on the phone)
+- Clearer error messages (no more "Testing mode" advice)
+- Fixed: voice didn't start after answering (Agora Signaling "lite" library)
+- Fixed: crash right after answering a call
+- Verified on two emulators: see each other, availability switch, decline, answer + voice connected, hang up, no answer / missed call
+
+## v2.0.2 (2026-12-18)
+- Works with your existing Agora App ID (project with tokens): the app makes its own tokens
+- For testing only: the certificate is inside the APK
+
+## v2.0.1 (2026-12-18)
+- Smaller APK: unused code and resources removed (release build)
+
+## v2.0.0 (2026-12-18) – fresh start: simple 1-to-1 calling (VC-v2.0.0.apk)
+- New lean app, earlier features parked
+- Opens straight onto one screen: no login, signup or setup
+- You: your name (tap to change) and an "Available for calls" switch
+- Other person: Available, In a call, Not taking calls or Offline, updated live
+- Either phone can call and either can answer
+- Calling (ringback), Incoming (ring + vibrate, Accept or Decline), Connected (timer, Mute, Speaker, Hang up), Ended (says why)
+- No answer after 30 s; busy phones decline automatically; both calling at once joins one call
+- Mic stays on with the screen off during a call
+- Phones and tablets, portrait and landscape
+- Only reachable while the app is open (no server or push)
+
 ## v1.5.0 (2026-12-17)
 - Simple caller journey, modelled on the shared screenshots
 - Login: one screen, +91 number, Get OTP; Google number picker fills it in one tap

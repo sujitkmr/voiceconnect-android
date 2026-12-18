@@ -9,7 +9,42 @@ permissions:
   contents: write
 
 jobs:
+  token-server:
+    # Tests the token server and, when Cloudflare is set up, deploys it. Its URL goes into the app builds.
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Token tests (Agora reference vectors)
+        run: node --test token-server/test/agoraToken.test.mjs
+      - name: Deploy to Cloudflare Workers
+        id: deploy
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CERT: ${{ secrets.AGORA_APP_CERTIFICATE }}
+        working-directory: token-server
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret: token server not deployed"; exit 0; fi
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          APP_ID="${{ vars.AGORA_CALLTEST_APP_ID }}"
+          [ -n "$APP_ID" ] || APP_ID=$(grep -o '?: "[0-9a-f]\{32\}"' ../simplecall/build.gradle.kts | head -1 | grep -o '[0-9a-f]\{32\}')
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          printf '%s' "$APP_ID" | npx --yes wrangler@4 secret put AGORA_APP_ID
+          printf '%s' "$CERT" | npx --yes wrangler@4 secret put AGORA_APP_CERTIFICATE
+          URL=$(grep -o 'https://[a-z0-9.-]*workers.dev' deploy.log | head -1)
+          echo "Token server: $URL"
+          for i in 1 2 3 4 5 6; do curl -fsS "$URL/health" && break; sleep 5; done
+          curl -fsS "$URL/rtm?uid=cicheck123456" | grep -q '"token":"007' && echo "Token check OK"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: token-server
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -32,8 +67,13 @@ jobs:
           ./gradlew :app:assembleProdDebug -PapiBaseUrl="${{ vars.API_BASE_URL }}"
           -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
           -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
-      - name: Build call test APK (two-phone app-to-app calling)
-        run: ./gradlew :calltest:assembleDebug -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
+      - name: Firebase settings for phone OTP (optional)
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
+      - name: Build VoiceConnect 1-to-1 APK
+        run: ./gradlew :simplecall:assembleRelease -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
@@ -62,16 +102,16 @@ jobs:
         run: |
           V=$(grep -m1 'versionName = ' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
           DEMO="VC-v$V-demo.apk"; LIVE="VC-v$V-live.apk"
-          CV=$(grep -m1 'versionName = ' calltest/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
-          CALLTEST="VC-v$CV-calltest.apk"
+          SV=$(grep -m1 'versionName = ' simplecall/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
+          SIMPLE="VC-v$SV.apk"
           cp app/build/outputs/apk/demo/debug/*.apk "$DEMO"
           cp app/build/outputs/apk/prod/debug/*.apk "$LIVE"
-          cp calltest/build/outputs/apk/debug/*.apk "$CALLTEST"
+          cp simplecall/build/outputs/apk/release/*.apk "$SIMPLE"
           if [ "${{ github.event_name }}" = "push" ]; then TAG="build-${{ github.run_number }}"; else TAG="pr${{ github.event.pull_request.number }}-build-${{ github.run_number }}"; fi
-          gh release create "$TAG" "$DEMO" "$LIVE" "$CALLTEST" \
+          gh release create "$TAG" "$SIMPLE" "$DEMO" "$LIVE" \
             --target "${{ github.event.pull_request.base.sha || github.sha }}" \
-            --title "VC v$V ($TAG)" \
-            --notes "Demo APK: sample data, login code 123456. Live APK: talks to the server at '${{ vars.API_BASE_URL }}'." --prerelease
+            --title "VC v$SV 1-to-1 ($TAG)" \
+            --notes "VC-v$SV.apk: one-screen 1-to-1 calling app. Demo APK: sample data, login code 123456. Live APK: talks to the server at '${{ vars.API_BASE_URL }}'." --prerelease
 
   e2e:
     # Runs the demo app on an Android 14 emulator through both launch flows and saves screenshots.
@@ -126,14 +166,15 @@ jobs:
         run: test -z "$E2E_FAILED"
 
   two-device-call:
-    # Two emulators on two runners, started together: one is the listener, one the speaker.
-    # They must find each other through Agora Signaling, call, accept, and both reach "Voice connected".
+    needs: token-server
+    # Two emulators on two runners, started together (side a and side b of the 1-to-1 app).
+    # They see each other, switch availability, call both ways, decline, miss a call and call at the same moment.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        side: [listener, speaker]
+        side: [a, b]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -148,10 +189,24 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build call test APKs
-        run: ./gradlew :calltest:assembleDebug :calltest:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
-      - name: Run ${{ matrix.side }} side
+      - name: Agora settings in use
+        env:
+          CERT: ${{ secrets.AGORA_APP_CERTIFICATE }}
+        run: |
+          echo "App ID from repo variable: ${{ vars.AGORA_CALLTEST_APP_ID != '' && 'yes' || 'no (built-in default)' }}"
+          if [ ${#CERT} -eq 32 ]; then echo "App Certificate secret: present"; elif [ -n "$CERT" ]; then echo "App Certificate secret: present but not 32 characters (${#CERT})"; else echo "App Certificate secret: missing"; fi
+      - name: Firebase settings for phone OTP (optional)
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GS" ]; then printf '%s' "$GS" > simplecall/google-services.json && echo "OTP login: on"; else echo "OTP login: off (no GOOGLE_SERVICES_JSON secret)"; fi
+      - name: Build APKs
+        run: ./gradlew :simplecall:assembleDebug :simplecall:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}"
+      - name: Run side ${{ matrix.side }}
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Only for this test run (it signs Agora tokens while no token server is deployed). Never built into the APK.
+          AGORA_CERT: ${{ secrets.AGORA_APP_CERTIFICATE }}
         with:
           api-level: 34
           target: google_apis
@@ -162,23 +217,28 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
           script: |
-            ./gradlew :calltest:connectedDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -Pandroid.testInstrumentationRunnerArguments.side=${{ matrix.side }} -Pandroid.testInstrumentationRunnerArguments.lobby=vc-ci-${{ github.run_id }}-${{ github.run_attempt }} || echo "CALL_FAILED=1" >> "$GITHUB_ENV"
-            adb logcat -d -s CallTest:I > calltest-${{ matrix.side }}.log || true
+            ./gradlew :simplecall:connectedDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}" -Pandroid.testInstrumentationRunnerArguments.side=${{ matrix.side }} -Pandroid.testInstrumentationRunnerArguments.room=vc-ci-${{ github.run_id }}-${{ github.run_attempt }} -Pandroid.testInstrumentationRunnerArguments.agoraCert="$AGORA_CERT" || echo "CALL_FAILED=1" >> "$GITHUB_ENV"
+            adb logcat -d -s SimpleCall:I > call-${{ matrix.side }}.log || true
+            adb logcat -d | grep -iE "agora|linker|dlopen|UnsatisfiedLink|SimpleCall|AndroidRuntime|FATAL" > diag-${{ matrix.side }}.log || true
+            # Smoke-test the small (R8) release APK that gets delivered: it must start and reach Agora without crashing.
+            ./gradlew -q :simplecall:assembleRelease -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PtokenServerUrl="${{ needs.token-server.outputs.url }}" && adb uninstall com.voiceconnect.simple; adb install -r -g simplecall/build/outputs/apk/release/*.apk && adb logcat -c && adb shell am start -W -n com.voiceconnect.simple/.MainActivity && sleep 20 && adb logcat -d > release-${{ matrix.side }}.log; if grep -q "FATAL EXCEPTION" release-${{ matrix.side }}.log || ! adb shell pidof com.voiceconnect.simple; then echo "RELEASE_SMOKE_FAILED=1" >> "$GITHUB_ENV"; grep -A20 "FATAL EXCEPTION" release-${{ matrix.side }}.log | head -40; fi; grep "SimpleCall" release-${{ matrix.side }}.log | head -10 || true
       - name: Show result
         if: always()
         run: |
-          cat calltest-${{ matrix.side }}.log || true
-          find calltest/build/outputs/androidTest-results -name '*.xml' -exec grep -A30 '<failure' {} \; | head -80 || true
+          cat call-${{ matrix.side }}.log || true
+          find simplecall/build/outputs/androidTest-results -name '*.xml' -exec grep -A30 '<failure' {} \; | head -80 || true
       - name: Publish screenshots
         if: always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out && (find calltest/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} out/ \; || true)
-          cp calltest-${{ matrix.side }}.log out/ || true
+          mkdir -p out && (find simplecall/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} out/ \; || true)
+          cp call-${{ matrix.side }}.log diag-${{ matrix.side }}.log out/ || true
           (cd out && zip -qr ../call-${{ matrix.side }}.zip . ) || true
           TAG="call-${{ github.event.pull_request.number || 'main' }}-${{ github.run_number }}-${{ matrix.side }}"
           gh release create "$TAG" call-*.zip --target "${{ github.event.pull_request.base.sha || github.sha }}" \
-            --title "Two-device call ${TAG}" --notes "Failed: ${CALL_FAILED:-0}" --prerelease || true
-      - name: Fail if the call failed
+            --title "Two-phone 1-to-1 ${TAG}" --notes "Failed: ${CALL_FAILED:-0}" --prerelease || true
+      - name: Fail if the release APK crashed
+        run: test -z "$RELEASE_SMOKE_FAILED"
+      - name: Fail if the run failed
         run: test -z "$CALL_FAILED"

@@ -1,0 +1,5 @@
+name = "voiceconnect-token"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Secrets (never in this file): AGORA_APP_ID, AGORA_APP_CERTIFICATE. CI sets them from GitHub secrets.

@@ -17,4 +17,4 @@ rootProject.name = "VoiceConnect"
 
 include(":core")
 include(":app")
-include(":calltest")
+include(":simplecall")
