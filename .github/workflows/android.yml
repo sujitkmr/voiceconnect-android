@@ -148,6 +148,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Agora settings in use
+        env:
+          CERT: ${{ secrets.AGORA_APP_CERTIFICATE }}
+        run: |
+          echo "App ID from repo variable: ${{ vars.AGORA_CALLTEST_APP_ID != '' && 'yes' || 'no (built-in default)' }}"
+          if [ ${#CERT} -eq 32 ]; then echo "App Certificate secret: present"; elif [ -n "$CERT" ]; then echo "App Certificate secret: present but not 32 characters (${#CERT})"; else echo "App Certificate secret: missing"; fi
       - name: Build APKs
         run: ./gradlew :simplecall:assembleDebug :simplecall:assembleDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}"
       - name: Run side ${{ matrix.side }}
