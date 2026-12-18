@@ -43,7 +43,9 @@ class CallKeepAliveService : Service() {
         private const val EXTRA_NAME = "name"
 
         fun start(ctx: Context, peerName: String) {
-            runCatching { ctx.startForegroundService(Intent(ctx, CallKeepAliveService::class.java).putExtra(EXTRA_NAME, peerName)) }
+            // Plain startService: the app is on screen when a call connects, and unlike startForegroundService
+            // a quick hang-up (service stopped before startForeground) can't crash the app.
+            runCatching { ctx.startService(Intent(ctx, CallKeepAliveService::class.java).putExtra(EXTRA_NAME, peerName)) }
         }
 
         fun stop(ctx: Context) {

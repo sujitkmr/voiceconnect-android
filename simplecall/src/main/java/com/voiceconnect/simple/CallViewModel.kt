@@ -410,6 +410,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 log("Voice connected")
                 voiceJob?.cancel()
+                // Keep the mic on if the screen turns off. Started only once the call is really up.
+                CallKeepAliveService.start(getApplication(), machine.state.peerName)
                 _state.update { it.copy(voiceConnected = true, seconds = 0) }
                 startTimer()
                 beep()
@@ -430,18 +432,14 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun joinVoice(channel: String) {
         _state.update { it.copy(voiceConnected = false, seconds = 0, muted = false, speaker = false) }
-        CallKeepAliveService.start(getApplication(), machine.state.peerName)
         voiceJob?.cancel()
         voiceJob = viewModelScope.launch { delay(25_000); if (!_state.value.voiceConnected) apply(machine.onVoiceFailed()) }
         try {
-            val e = rtc ?: RtcEngine.create(
-                RtcEngineConfig().apply {
-                    mContext = getApplication()
-                    mAppId = _state.value.appId
-                    mEventHandler = rtcHandler
-                    mChannelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
-                },
-            ).also { rtc = it }
+            val e: RtcEngine = rtc ?: createRtc() ?: run {
+                log("Voice engine could not start (RtcEngine.create returned null)")
+                apply(machine.onVoiceFailed())
+                return
+            }
             e.enableAudio()
             e.disableVideo()
             e.setDefaultAudioRoutetoSpeakerphone(false)
@@ -458,6 +456,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             log("Voice start failed: ${t.message}")
             apply(machine.onVoiceFailed())
         }
+    }
+
+    private fun createRtc(): RtcEngine? {
+        val config = RtcEngineConfig().apply {
+            mContext = getApplication()
+            mAppId = _state.value.appId
+            mEventHandler = rtcHandler
+            mChannelProfile = Constants.CHANNEL_PROFILE_COMMUNICATION
+        }
+        // RtcEngine.create returns null (instead of throwing) when its native libraries fail to load.
+        return (RtcEngine.create(config) as RtcEngine?).also { rtc = it }
     }
 
     private fun leaveVoice() {

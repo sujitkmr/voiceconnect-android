@@ -170,6 +170,7 @@ jobs:
           script: |
             ./gradlew :simplecall:connectedDebugAndroidTest -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}" -Pandroid.testInstrumentationRunnerArguments.side=${{ matrix.side }} -Pandroid.testInstrumentationRunnerArguments.room=vc-ci-${{ github.run_id }}-${{ github.run_attempt }} || echo "CALL_FAILED=1" >> "$GITHUB_ENV"
             adb logcat -d -s SimpleCall:I > call-${{ matrix.side }}.log || true
+            adb logcat -d | grep -iE "agora|linker|dlopen|UnsatisfiedLink|SimpleCall|AndroidRuntime|FATAL" > diag-${{ matrix.side }}.log || true
             # Smoke-test the small (R8) release APK that gets delivered: it must start and reach Agora without crashing.
             ./gradlew -q :simplecall:assembleRelease -PdemoAbis=x86_64 -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}" -PagoraAppCertificate="${{ secrets.AGORA_APP_CERTIFICATE }}" && adb uninstall com.voiceconnect.simple; adb install -r -g simplecall/build/outputs/apk/release/*.apk && adb logcat -c && adb shell am start -W -n com.voiceconnect.simple/.MainActivity && sleep 25 && adb logcat -d > release-${{ matrix.side }}.log; if grep -q "FATAL EXCEPTION" release-${{ matrix.side }}.log || ! grep -q "SimpleCall: Signaling" release-${{ matrix.side }}.log; then echo "RELEASE_SMOKE_FAILED=1" >> "$GITHUB_ENV"; grep -A20 "FATAL EXCEPTION" release-${{ matrix.side }}.log | head -40; fi; grep "SimpleCall" release-${{ matrix.side }}.log | head -10 || true
       - name: Show result
@@ -183,7 +184,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out && (find simplecall/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} out/ \; || true)
-          cp call-${{ matrix.side }}.log out/ || true
+          cp call-${{ matrix.side }}.log diag-${{ matrix.side }}.log out/ || true
           (cd out && zip -qr ../call-${{ matrix.side }}.zip . ) || true
           TAG="call-${{ github.event.pull_request.number || 'main' }}-${{ github.run_number }}-${{ matrix.side }}"
           gh release create "$TAG" call-*.zip --target "${{ github.event.pull_request.base.sha || github.sha }}" \
