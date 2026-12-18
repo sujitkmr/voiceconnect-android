@@ -175,7 +175,10 @@ class TwoPhoneCallTest {
         shot("opened")
 
         // 1. Both sides see each other.
-        waitFor("seeing $other available", 10 * 60_000L) { exists(hasTestTag("peer_name") and hasText(other)) && peerIs("AVAILABLE") }
+        // B switches "available" off as soon as it sees A, so A may already see B as "Not taking calls".
+        waitFor("seeing $other available", 10 * 60_000L) {
+            exists(hasTestTag("peer_name") and hasText(other)) && (peerIs("AVAILABLE") || (isA && peerIs("AWAY")))
+        }
         shot("sees-other-available")
 
         // Availability switch, with a handshake so neither side moves on too early.
