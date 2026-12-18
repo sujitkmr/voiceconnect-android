@@ -2,6 +2,9 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.0.1 (2026-12-18)
+- Smaller APK: unused code and resources removed (release build)
+
 ## v2.0.0 (2026-12-18) – fresh start: simple 1-to-1 calling (VC-v2.0.0.apk)
 - New lean app, earlier features parked
 - Opens straight onto one screen: no login, signup or setup

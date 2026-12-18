@@ -33,7 +33,7 @@ jobs:
           -PfirebaseAppId="${{ vars.FIREBASE_APP_ID }}" -PfirebaseApiKey="${{ vars.FIREBASE_API_KEY }}"
           -PfirebaseProjectId="${{ vars.FIREBASE_PROJECT_ID }}" -PfirebaseSenderId="${{ vars.FIREBASE_SENDER_ID }}"
       - name: Build VoiceConnect 1-to-1 APK (one screen, no login)
-        run: ./gradlew :simplecall:assembleDebug -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
+        run: ./gradlew :simplecall:assembleRelease -PagoraCallTestAppId="${{ vars.AGORA_CALLTEST_APP_ID }}"
       - name: Lint
         run: ./gradlew :app:lintDemoDebug
       - name: Build prod release bundle (unsigned)
@@ -66,7 +66,7 @@ jobs:
           SIMPLE="VC-v$SV.apk"
           cp app/build/outputs/apk/demo/debug/*.apk "$DEMO"
           cp app/build/outputs/apk/prod/debug/*.apk "$LIVE"
-          cp simplecall/build/outputs/apk/debug/*.apk "$SIMPLE"
+          cp simplecall/build/outputs/apk/release/*.apk "$SIMPLE"
           if [ "${{ github.event_name }}" = "push" ]; then TAG="build-${{ github.run_number }}"; else TAG="pr${{ github.event.pull_request.number }}-build-${{ github.run_number }}"; fi
           gh release create "$TAG" "$SIMPLE" "$DEMO" "$LIVE" \
             --target "${{ github.event.pull_request.base.sha || github.sha }}" \
