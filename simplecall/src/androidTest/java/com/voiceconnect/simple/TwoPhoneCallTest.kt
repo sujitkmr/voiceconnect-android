@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,6 +29,8 @@ import java.io.File
  * One side of a real two-device run. CI starts this on two separate emulators at the same time,
  * with -e side a and -e side b and the same -e room. The two sides only talk through the app itself,
  * and each step waits for what the other phone did:
+ *  0. Onboarding: phone OTP (only if Firebase is set up), side a = Female journey (face check faked: emulators
+ *     have no face), side b = Male journey. Then both land on the calling screen.
  *  1. Both see each other online and available. B switches "Available for calls" off; A sees "Not taking calls".
  *  2. A calls B, B declines.
  *  3. B calls A, A answers, both connected, B hangs up.
@@ -43,6 +46,18 @@ class TwoPhoneCallTest {
     init {
         SimpleCallConfig.room = args.getString("room") ?: "vc-ci-room"
         SimpleCallConfig.ringTimeoutMs = 15_000
+        FaceCheckConfig.fake = true
+        PhoneLogin.testMode = true
+        // No token server deployed yet: the test signs Agora tokens itself. The certificate is passed to this test
+        // run by CI and is never built into the app.
+        val cert = args.getString("agoraCert").orEmpty()
+        if (!BuildConfig.TOKEN_SERVER_URL.startsWith("https://") && AgoraToken.isCertificate(cert)) {
+            SimpleCallConfig.tokens = object : Tokens {
+                override val enabled = true
+                override suspend fun rtm(userId: String) = Tokens.Token(BuildConfig.AGORA_APP_ID, AgoraToken.rtm(BuildConfig.AGORA_APP_ID, cert, userId))
+                override suspend fun rtc(channel: String) = Tokens.Token(BuildConfig.AGORA_APP_ID, AgoraToken.rtc(BuildConfig.AGORA_APP_ID, cert, channel))
+            }
+        }
     }
 
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -70,25 +85,94 @@ class TwoPhoneCallTest {
     private fun idle() = !exists(hasTestTag("callStatus")) && !exists(hasTestTag("ended")) && !exists(hasTestTag("accept"))
     private fun connected() = exists(hasTestTag("callStatus") and hasText("Connected", substring = true))
     private fun ended(text: String) = exists(hasTestTag("ended") and hasText(text, substring = true))
-    private fun click(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+    private fun click(tag: String) {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
+        runCatching { node.performScrollTo() } // onboarding screens scroll on small phones
+        node.performClick()
+    }
 
     private fun readyToCall() = waitFor("other phone available and no call on screen", 120_000) { idle() && peerIs("AVAILABLE") }
+
+    private fun has(tag: String) = exists(hasTestTag(tag))
+
+    private fun onboard(me: String) {
+        if (PhoneLogin.enabled) {
+            waitFor("phone screen", 30_000) { has("phone_input") }
+            shot("otp-phone")
+            compose.onNodeWithTag("phone_input").performTextInput("9999900001")
+            click("phone_send")
+            waitFor("code screen", 60_000) { has("code_input") || has("otp_error") }
+            if (has("otp_error")) waitFor("OTP code sent without an error", 1) { false }
+            compose.onNodeWithTag("code_input").performTextInput("123456")
+            click("code_verify")
+        }
+        waitFor("choose your profile", 60_000) { has("profile_male") || has("otp_error") }
+        if (has("otp_error")) waitFor("OTP sign-in without an error", 1) { false }
+        shot("choose-profile")
+        if (isA) {
+            click("profile_female")
+            waitFor("face check intro") { has("face_start") }
+            shot("female-face-check")
+            click("face_start")
+            waitFor("face found", 20_000) { has("avatar_next") }
+            click("avatar_f3")
+            shot("female-avatar")
+            click("avatar_next")
+            waitFor("about you") { has("name_input") }
+            aboutYou(me, listOf("Hindi", "English"))
+        } else {
+            click("profile_male")
+            waitFor("about you") { has("name_input") }
+            // Back returns to the profile choice, then pick Male again.
+            click("back")
+            waitFor("choose your profile again") { has("profile_male") }
+            click("profile_male")
+            waitFor("about you again") { has("name_input") }
+            // A one-letter name is refused.
+            compose.onNodeWithTag("name_input").performTextInput("B")
+            click("lang_Tamil")
+            click("about_next")
+            compose.waitForIdle()
+            check(has("name_input")) { "one-letter name was accepted" }
+            compose.onNodeWithTag("name_input").performTextClearance()
+            aboutYou(me, emptyList())
+            waitFor("male avatars") { has("avatar_m2") }
+            check(!has("avatar_f1")) { "female avatars shown to a male profile" }
+            click("avatar_m2")
+            shot("male-avatar")
+            click("avatar_next")
+        }
+        waitFor("safety pledge") { has("pledge_continue") }
+        shot("pledge")
+        // Can't continue without agreeing.
+        click("pledge_continue")
+        compose.waitForIdle()
+        check(has("pledge_continue")) { "pledge skipped without agreeing" }
+        click("pledge_check")
+        click("pledge_continue")
+        waitFor("calling screen", 30_000) { has("my_name") }
+        check(exists(hasTestTag("my_name") and hasText(me))) { "name from onboarding not shown" }
+        shot("home")
+    }
+
+    private fun aboutYou(name: String, langs: List<String>) {
+        compose.onNodeWithTag("name_input").performTextInput(name)
+        langs.forEach { click("lang_$it") }
+        shot("about-you")
+        click("about_next")
+    }
 
     @Test
     fun twoPhones() {
         val me = if (isA) "Asha" else "Bala"
         val other = if (isA) "Bala" else "Asha"
 
-        // App opens straight onto the calling screen and connects by itself.
+        onboard(me)
+
+        // After onboarding the app goes to the calling screen and connects by itself.
         waitFor("online", 60_000) { exists(hasText("You're online", substring = true)) || exists(hasTestTag("error")) }
         if (exists(hasTestTag("error"))) waitFor("online without an error", 1) { false }
         shot("opened")
-
-        // Optional rename (also proves the name reaches the other phone).
-        click("my_name")
-        compose.onNodeWithTag("name_field").performTextClearance()
-        compose.onNodeWithTag("name_field").performTextInput(me)
-        click("name_save")
 
         // 1. Both sides see each other.
         waitFor("seeing $other available", 10 * 60_000L) { exists(hasTestTag("peer_name") and hasText(other)) && peerIs("AVAILABLE") }

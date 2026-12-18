@@ -2,11 +2,24 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.2.0 (2026-12-18) – profile choice and onboarding (VC-v2.2.0.apk)
+- Phone OTP login first (Firebase); skipped until the Firebase project is connected
+- Choose your profile: Male or Female cards with animated avatars
+- Male: username + languages, avatar, Safety & Respect pledge, then Home
+- Female: on-phone face check (no photo saved or uploaded), avatar, username + languages, pledge, then Home
+- Pledge must be accepted; onboarding never repeats once finished, and resumes where it stopped
+- 16 original illustrated avatars (no real photos anywhere); change avatar from Home
+- Avatars and languages show on Home cards and call screens
+- Calling unchanged; others see you only after setup
+- New fixed signing key: uninstall the old app once, then future APKs update in place
+- Light: avatars 128 KB, face check uses Android's built-in detector
+
 ## v2.1.0 (2026-12-18)
 - App Certificate removed from the app: a small token server (Cloudflare Worker) signs Agora tokens
 - Error card: App ID + Try again only
 
-## v2.0.3 (2026-12-18)
+## v2.0.3 (2026-12-18) – STABLE (commit d38c7b4)
+- Marked stable by the owner after two-phone calling worked on real phones
 - "Invalid token" fixed: your App Certificate is built in, so the app connects on its own
 - Error card has an App Certificate box as a fallback (saved on the phone)
 - Clearer error messages (no more "Testing mode" advice)

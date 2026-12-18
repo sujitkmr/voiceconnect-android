@@ -21,6 +21,7 @@ agoraRtm = "2.2.6"
 junit = "4.13.2"
 firebaseBom = "34.0.0"
 playServicesAuth = "21.3.0"
+camerax = "1.4.2"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -51,6 +52,10 @@ compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+firebase-auth = { module = "com.google.firebase:firebase-auth" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 play-billing-ktx = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
 

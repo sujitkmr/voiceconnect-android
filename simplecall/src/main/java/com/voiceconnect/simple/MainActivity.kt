@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.voiceconnect.core.call.Availability
 import com.voiceconnect.core.call.CallPhase
 import com.voiceconnect.core.call.Person
+import com.voiceconnect.core.profile.Onboarding
 
 private val Purple = Color(0xFF4A1D96)
 private val PurpleDark = Color(0xFF1E0B47)
@@ -112,6 +113,16 @@ private fun statusColor(a: Availability) = when (a) {
 @Composable
 fun VoiceConnectScreen(vm: CallViewModel = viewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
+    // First open (and any unfinished setup): onboarding. A finished profile goes straight to calling.
+    if (!Onboarding.done(s.profile, vm.otp)) {
+        OnboardingFlow(s.profile, vm.otp, vm)
+        return
+    }
+    CallingScreen(s, vm)
+}
+
+@Composable
+private fun CallingScreen(s: UiState, vm: CallViewModel) {
     val ctx = LocalContext.current
     var micGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     var pendingCall by remember { mutableStateOf<Person?>(null) }
@@ -217,6 +228,7 @@ private fun MicBanner(onAsk: () -> Unit) {
 @Composable
 private fun YouCard(s: UiState, vm: CallViewModel) {
     var editing by remember { mutableStateOf(false) }
+    var pickingAvatar by remember { mutableStateOf(false) }
     Card(Color.White) {
         Text("YOU", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Muted, letterSpacing = 1.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,14 +238,21 @@ private fun YouCard(s: UiState, vm: CallViewModel) {
                 !s.takingCalls -> Availability.AWAY
                 else -> Availability.AVAILABLE
             }
-            Avatar(s.myName, 52.dp, statusColor(myStatus))
+            Box(Modifier.clickable { pickingAvatar = true }.testTag("my_avatar")) { Avatar(s.myName, 52.dp, statusColor(myStatus), avatar = s.profile.avatar) }
             Spacer(Modifier.size(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     s.myName, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { editing = true }.testTag("my_name"),
                 )
-                Text("Tap your name to change it", fontSize = 12.sp, color = Muted, modifier = Modifier.clickable { editing = true })
+                Text(
+                    s.profile.languages.joinToString(" · ").ifBlank { "Tap your name to change it" },
+                    fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Change avatar", fontSize = 13.sp, color = Purple, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { pickingAvatar = true }.testTag("change_avatar").padding(top = 2.dp),
+                )
             }
         }
         Row(
@@ -251,13 +270,31 @@ private fun YouCard(s: UiState, vm: CallViewModel) {
             )
         }
     }
+    if (pickingAvatar) {
+        AlertDialog(
+            onDismissRequest = { pickingAvatar = false },
+            title = { Text("Change avatar") },
+            text = { AvatarGrid(s.profile.gender, s.profile.avatar) { vm.setAvatar(it); pickingAvatar = false } },
+            confirmButton = { TextButton(onClick = { pickingAvatar = false }) { Text("Close") } },
+        )
+    }
     if (editing) {
         var name by rememberSaveable { mutableStateOf(s.myName) }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Your name") },
-            text = { OutlinedTextField(name, { name = it.take(24) }, singleLine = true, modifier = Modifier.testTag("name_field")) },
-            confirmButton = { TextButton(onClick = { vm.setMyName(name); editing = false }, modifier = Modifier.testTag("name_save")) { Text("Save") } },
+            text = {
+                OutlinedTextField(
+                    name, { name = it.take(20) }, singleLine = true, isError = Onboarding.validName(name) == null,
+                    supportingText = { Text("2-20 letters or numbers") }, modifier = Modifier.testTag("name_field"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.setMyName(name); editing = false }, enabled = Onboarding.validName(name) != null,
+                    modifier = Modifier.testTag("name_save"),
+                ) { Text("Save") }
+            },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
         )
     }
@@ -289,10 +326,11 @@ private fun PersonCard(p: Person, enabled: Boolean, onCall: () -> Unit) {
     val a = p.availability
     Card(Color.White) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(p.name, 52.dp, statusColor(a))
+            Avatar(p.name, 52.dp, statusColor(a), avatar = p.avatar)
             Spacer(Modifier.size(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("peer_name"))
+                if (p.languages.isNotEmpty()) Text(p.languages.joinToString(" · "), fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(statusColor(a), 8.dp)
                     Spacer(Modifier.size(6.dp))
@@ -337,7 +375,8 @@ private fun CallOverlay(s: UiState, vm: CallViewModel, micGranted: Boolean, onAc
                     color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(28.dp))
-                Avatar(c.peerName, 120.dp, null, dark = true)
+                val peerAvatar = s.people.firstOrNull { it.id == c.peerId }?.avatar
+                Avatar(c.peerName, 120.dp, null, dark = true, avatar = peerAvatar, animated = c.phase == CallPhase.CALLING || c.phase == CallPhase.RINGING)
                 Spacer(Modifier.height(20.dp))
                 Text(c.peerName, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
@@ -420,9 +459,9 @@ private fun Dot(color: Color, size: Dp) {
 }
 
 @Composable
-private fun Avatar(name: String, size: Dp, status: Color?, dark: Boolean = false) {
+private fun Avatar(name: String, size: Dp, status: Color?, dark: Boolean = false, avatar: String? = null, animated: Boolean = false) {
     Box(Modifier.size(size)) {
-        Box(
+        if (AvatarArt.res(avatar) != null) AvatarPicture(avatar!!, size, animated = animated) else Box(
             Modifier.size(size).clip(CircleShape).background(if (dark) Color.White.copy(alpha = 0.15f) else Color(0xFFEDE7F8)),
             contentAlignment = Alignment.Center,
         ) {

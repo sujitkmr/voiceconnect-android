@@ -17,6 +17,10 @@ import com.voiceconnect.core.call.CallSignal
 import com.voiceconnect.core.call.CallState
 import com.voiceconnect.core.call.OneToOneCall
 import com.voiceconnect.core.call.Person
+import com.voiceconnect.core.profile.Avatars
+import com.voiceconnect.core.profile.Gender
+import com.voiceconnect.core.profile.Onboarding
+import com.voiceconnect.core.profile.Profile
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -48,6 +52,7 @@ enum class Connection { CONNECTING, ONLINE, RECONNECTING, FAILED }
 data class UiState(
     val myId: String,
     val myName: String,
+    val profile: Profile,
     val takingCalls: Boolean,
     val appId: String,
     val connection: Connection = Connection.CONNECTING,
@@ -64,6 +69,8 @@ data class UiState(
 object SimpleCallConfig {
     @Volatile var room: String = "vc-1to1-room"
     @Volatile var ringTimeoutMs: Long = 30_000
+    /** CI only: tests can sign tokens themselves when no token server is deployed. Null = the token server. */
+    @Volatile var tokens: Tokens? = null
 }
 
 /**
@@ -82,6 +89,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             myId = myId,
             myName = prefs.getString("name", null) ?: Person.defaultName(myId),
+            profile = loadProfile(),
             takingCalls = prefs.getBoolean("takingCalls", true),
             appId = prefs.getString("appId", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.AGORA_APP_ID,
         ),
@@ -111,18 +119,64 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     /** Everyone this phone has ever seen, so they show as Offline when they aren't here. */
     private val known = LinkedHashMap<String, String>().apply {
         prefs.getString("known", "").orEmpty().lines().forEach { l ->
-            val (id, name) = l.split('\t').takeIf { it.size == 2 } ?: return@forEach
-            put(id, name)
+            val parts = l.split('\t')
+            if (parts.size >= 2) put(parts[0], parts[1])
         }
+    }
+    /** Last avatar each known person used, so offline cards still show it. */
+    private val knownAvatars = HashMap<String, String>().apply {
+        prefs.getString("known", "").orEmpty().lines().forEach { l ->
+            val parts = l.split('\t')
+            if (parts.size >= 3) Avatars.safe(parts[2])?.let { put(parts[0], it) }
+        }
+    }
+
+    // ---------- Profile and onboarding (kept on this phone; shared live with the other phone) ----------
+
+    private fun loadProfile() = Profile(
+        phone = prefs.getString("p_phone", null),
+        gender = Gender.of(prefs.getString("p_gender", null)),
+        name = prefs.getString("p_name", null) ?: prefs.getString("name", null)?.let { Onboarding.validName(it) },
+        avatar = Avatars.safe(prefs.getString("p_avatar", null)),
+        languages = prefs.getString("p_langs", "").orEmpty().split(',').filter { it in Onboarding.languages },
+        faceChecked = prefs.getBoolean("p_face", false),
+        pledged = prefs.getBoolean("p_pledged", false),
+    )
+
+    /** Every onboarding screen saves straight away, so the app resumes where it stopped and never repeats. */
+    /** Phone OTP shows only when this build has a sign-in service (Firebase) set up. */
+    val otp: Boolean get() = PhoneLogin.enabled
+
+    fun updateProfile(p: Profile) {
+        val wasDone = Onboarding.done(_state.value.profile, otp)
+        prefs.edit()
+            .putString("p_phone", p.phone)
+            .putString("p_gender", p.gender?.code)
+            .putString("p_name", p.name)
+            .putString("p_avatar", p.avatar)
+            .putString("p_langs", p.languages.joinToString(","))
+            .putBoolean("p_face", p.faceChecked)
+            .putBoolean("p_pledged", p.pledged)
+            .apply { p.name?.let { putString("name", it) } }
+            .apply()
+        _state.update { it.copy(profile = p, myName = p.name ?: it.myName) }
+        val done = Onboarding.done(p, otp)
+        if (done && !wasDone) { log("Onboarding finished (${p.gender})"); if (rtm == null) connect() }
+        else if (done) publishMyState()
+    }
+
+    fun onboardingBack() = updateProfile(Onboarding.back(_state.value.profile, otp))
+
+    fun setAvatar(id: String) {
+        val p = _state.value.profile
+        if (Avatars.belongsTo(id, p.gender)) updateProfile(p.copy(avatar = id))
     }
 
     // ---------- You ----------
 
     fun setMyName(v: String) {
-        val name = v.trim().take(24).ifBlank { Person.defaultName(myId) }
-        prefs.edit().putString("name", name).apply()
-        _state.update { it.copy(myName = name) }
-        publishMyState()
+        val name = Onboarding.validName(v) ?: return
+        updateProfile(_state.value.profile.copy(name = name))
     }
 
     fun setTakingCalls(on: Boolean) {
@@ -213,7 +267,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastError = ""
     /** Agora tokens come from the token server (keeps the App Certificate off the phone). */
-    private val tokens = TokenServer(BuildConfig.TOKEN_SERVER_URL)
+    private val tokens: Tokens = SimpleCallConfig.tokens ?: TokenServer(BuildConfig.TOKEN_SERVER_URL)
 
     private fun login(client: RtmClient, token: String, done: (Boolean) -> Unit) {
         client.login(token, object : ResultCallback<Void> {
@@ -267,7 +321,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         rtm?.presence?.setState(
             SimpleCallConfig.room, RtmConstants.RtmChannelType.MESSAGE,
-            Person.state(s.myName, s.takingCalls, inCall),
+            Person.state(s.myName, s.takingCalls, inCall, s.profile.avatar, s.profile.gender, s.profile.languages),
             object : ResultCallback<Void> {
                 override fun onSuccess(p0: Void?) = Unit
                 override fun onFailure(e: ErrorInfo?) { log("setState failed: ${e?.errorCode}") }
@@ -324,10 +378,12 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         val merged = (online[id].orEmpty()) + states.orEmpty()
         online[id] = merged
         val name = merged["name"]?.takeIf { it.isNotBlank() }
-        if (name != null && known[id] != name) {
+        val av = Avatars.safe(merged["av"])
+        if (name != null && (known[id] != name || knownAvatars[id] != av)) {
             known.remove(id); known[id] = name
+            if (av != null) knownAvatars[id] = av else knownAvatars.remove(id)
             while (known.size > 10) known.remove(known.keys.first())
-            prefs.edit().putString("known", known.entries.joinToString("\n") { "${it.key}\t${it.value}" }).apply()
+            prefs.edit().putString("known", known.entries.joinToString("\n") { "${it.key}\t${it.value}\t${knownAvatars[it.key].orEmpty()}" }).apply()
         }
     }
 
@@ -341,7 +397,7 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     private fun publishPeople() {
         val people = (known.keys + online.keys).distinct().map { id ->
             online[id]?.let { Person.fromState(id, it, nameOf(id)) }
-                ?: Person(id, nameOf(id), online = false, takingCalls = false, inCall = false)
+                ?: Person(id, nameOf(id), online = false, takingCalls = false, inCall = false, avatar = knownAvatars[id])
         }.sortedWith(Person.order)
         _state.update { it.copy(people = people) }
     }
@@ -566,7 +622,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     // Last in the class: properties are set up in order, so connect only after the listeners above exist.
     init {
         publishPeople()
-        connect()
+        // Nobody shows up to others until their profile is finished.
+        if (Onboarding.done(_state.value.profile, otp)) connect()
     }
 
     private companion object { const val TAG = "SimpleCall" }

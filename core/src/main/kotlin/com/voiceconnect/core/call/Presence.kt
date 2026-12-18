@@ -1,5 +1,9 @@
 package com.voiceconnect.core.call
 
+import com.voiceconnect.core.profile.Avatars
+import com.voiceconnect.core.profile.Gender
+import com.voiceconnect.core.profile.Onboarding
+
 /** What the other person's status dot shows. */
 enum class Availability(val label: String) {
     AVAILABLE("Available"),
@@ -14,6 +18,10 @@ data class Person(
     val online: Boolean,
     val takingCalls: Boolean,
     val inCall: Boolean,
+    /** Built-in avatar id ("f3", "m1"), never a photo. */
+    val avatar: String? = null,
+    val gender: Gender? = null,
+    val languages: List<String> = emptyList(),
 ) {
     val availability: Availability
         get() = when {
@@ -32,10 +40,18 @@ data class Person(
             online = true,
             takingCalls = state["avail"] != "0",
             inCall = state["busy"] == "1",
+            avatar = Avatars.safe(state["av"]),
+            gender = Gender.of(state["g"]),
+            languages = state["lang"].orEmpty().split(',').filter { it in Onboarding.languages },
         )
 
-        fun state(name: String, takingCalls: Boolean, inCall: Boolean) =
-            mapOf("name" to name, "avail" to if (takingCalls) "1" else "0", "busy" to if (inCall) "1" else "0")
+        fun state(
+            name: String, takingCalls: Boolean, inCall: Boolean,
+            avatar: String? = null, gender: Gender? = null, languages: List<String> = emptyList(),
+        ) = mapOf(
+            "name" to name, "avail" to if (takingCalls) "1" else "0", "busy" to if (inCall) "1" else "0",
+            "av" to avatar.orEmpty(), "g" to gender?.code.orEmpty(), "lang" to languages.joinToString(","),
+        )
 
         /** Default name, so nobody has to type anything: "Phone 4F2A". */
         fun defaultName(id: String) = "Phone " + id.takeLast(4).uppercase()
