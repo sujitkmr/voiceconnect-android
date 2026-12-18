@@ -199,10 +199,17 @@ private fun Header(c: Connection) {
 @Composable
 private fun ConnectError(s: UiState, vm: CallViewModel) {
     var appId by rememberSaveable { mutableStateOf(s.appId) }
+    var cert by rememberSaveable { mutableStateOf("") }
     Card(Color(0xFFFFF1F1)) {
         Text(s.error.orEmpty(), color = Red, fontSize = 14.sp, modifier = Modifier.testTag("error"))
         OutlinedTextField(appId, { appId = it.trim() }, label = { Text("Agora App ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { vm.retryWithAppId(appId) }, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+        OutlinedTextField(
+            cert, { cert = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("cert"),
+            label = { Text(if (s.hasCertificate) "App Certificate (saved; paste to replace)" else "App Certificate") },
+            isError = cert.isNotEmpty() && !com.voiceconnect.core.call.AgoraToken.isCertificate(cert),
+            supportingText = { Text("Same on both phones. 32 letters and numbers.") },
+        )
+        Button(onClick = { vm.retry(appId, cert) }, modifier = Modifier.fillMaxWidth()) { Text("Connect") }
     }
 }
 

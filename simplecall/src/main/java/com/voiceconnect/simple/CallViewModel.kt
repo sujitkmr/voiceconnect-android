@@ -51,6 +51,7 @@ data class UiState(
     val myName: String,
     val takingCalls: Boolean,
     val appId: String,
+    val hasCertificate: Boolean = false,
     val connection: Connection = Connection.CONNECTING,
     val error: String? = null,
     val people: List<Person> = emptyList(),
@@ -132,12 +133,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         publishMyState()
     }
 
-    /** Only shown when Agora refuses the App ID baked into the app. */
-    fun retryWithAppId(appId: String) {
+    /** Only shown when Agora refuses the connection: App ID and, for projects with tokens, its App Certificate. */
+    fun retry(appId: String, certificate: String) {
         val id = appId.trim()
         if (id.isNotEmpty()) {
             prefs.edit().putString("appId", id).apply()
             _state.update { it.copy(appId = id) }
+        }
+        val c = certificate.trim()
+        if (AgoraToken.isCertificate(c)) {
+            prefs.edit().putString("cert", c).apply()
+            _state.update { it.copy(hasCertificate = true) }
         }
         releaseRtm()
         connect()
@@ -205,9 +211,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var lastError = ""
-    private val cert = BuildConfig.AGORA_APP_CERT
-    /** The certificate only belongs to the App ID it was built with. */
-    private val hasCert get() = AgoraToken.isCertificate(cert) && _state.value.appId == BuildConfig.AGORA_APP_ID
+    /** Certificate typed on the phone, else the one built in (which only belongs to the built-in App ID). */
+    private val cert: String
+        get() = prefs.getString("cert", null)?.takeIf { AgoraToken.isCertificate(it) }
+            ?: BuildConfig.AGORA_APP_CERT.takeIf { _state.value.appId == BuildConfig.AGORA_APP_ID }.orEmpty()
+    private val hasCert get() = AgoraToken.isCertificate(cert)
 
     private fun login(client: RtmClient, token: String, done: (Boolean) -> Unit) {
         client.login(token, object : ResultCallback<Void> {
@@ -226,8 +234,15 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 connection = Connection.FAILED,
-                error = if (hasCert) "Can't reach the calling service ($why). Check that Signaling is turned on for this Agora project."
-                else "Can't reach the calling service ($why). The Agora project must be in \"Testing mode: APP ID\" with Signaling turned on.",
+                hasCertificate = hasCert,
+                error = when {
+                    hasCert && why.contains("TOKEN", ignoreCase = true) ->
+                        "Agora didn't accept the connection. Check that the App Certificate below belongs to this App ID, and that Signaling is turned on for the project."
+                    hasCert -> "Can't reach the calling service ($why). Check your internet, and that Signaling is turned on for this Agora project."
+                    why.contains("TOKEN", ignoreCase = true) ->
+                        "Your Agora project needs a token. Paste its App Certificate below (Agora Console > your project > Primary Certificate) and tap Connect."
+                    else -> "Can't reach the calling service ($why). Check your internet and try again."
+                },
             )
         }
     }

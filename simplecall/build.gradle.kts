@@ -15,8 +15,8 @@ android {
         applicationId = "com.voiceconnect.simple"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0.2"
+        versionCode = 4
+        versionName = "2.0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Agora App ID of a project in "Testing mode: APP ID" with Signaling enabled. Can also be typed in the app.
         val appId = (project.findProperty("agoraCallTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"

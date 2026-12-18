@@ -2,6 +2,10 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.0.3 (2026-12-18)
+- "Invalid token" fix: paste your Agora App Certificate on the error card and tap Connect (saved on the phone)
+- Clearer error messages (no more "Testing mode" advice)
+
 ## v2.0.2 (2026-12-18)
 - Works with your existing Agora App ID (project with tokens): the app makes its own tokens
 - For testing only: the certificate is inside the APK
