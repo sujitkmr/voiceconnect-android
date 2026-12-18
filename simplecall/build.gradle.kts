@@ -15,15 +15,15 @@ android {
         applicationId = "com.voiceconnect.simple"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "2.0.3"
+        versionCode = 5
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Agora App ID of a project in "Testing mode: APP ID" with Signaling enabled. Can also be typed in the app.
         val appId = (project.findProperty("agoraCallTestAppId") as String?)?.takeIf { it.isNotBlank() } ?: "9ed3f89607dd4df2af33b58423aebd09"
         buildConfigField("String", "AGORA_APP_ID", "\"$appId\"")
-        // App Certificate of that project, for projects that require tokens: the app makes its own tokens (testing only).
-        val cert = (project.findProperty("agoraAppCertificate") as String?)?.trim().orEmpty()
-        buildConfigField("String", "AGORA_APP_CERT", "\"$cert\"")
+        // Token server (token-server/, Cloudflare Worker) that signs Agora tokens. The App Certificate stays there.
+        val tokenUrl = (project.findProperty("tokenServerUrl") as String?)?.trim()?.trimEnd('/').orEmpty()
+        buildConfigField("String", "TOKEN_SERVER_URL", "\"$tokenUrl\"")
         val abis = (project.findProperty("demoAbis") as String?)?.takeIf { it.isNotBlank() } ?: "arm64-v8a"
         ndk { abiFilters += abis.split(",").map { it.trim() } }
     }

@@ -2,6 +2,10 @@
 
 Newest first. APKs: `VC-v<version>-demo.apk` / `VC-v<version>-live.apk`.
 
+## v2.1.0 (2026-12-18)
+- App Certificate removed from the app: a small token server (Cloudflare Worker) signs Agora tokens
+- Error card: App ID + Try again only
+
 ## v2.0.3 (2026-12-18)
 - "Invalid token" fixed: your App Certificate is built in, so the app connects on its own
 - Error card has an App Certificate box as a fallback (saved on the phone)

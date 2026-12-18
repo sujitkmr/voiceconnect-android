@@ -11,7 +11,6 @@ import android.os.Vibrator
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.voiceconnect.core.call.AgoraToken
 import com.voiceconnect.core.call.CallEffect
 import com.voiceconnect.core.call.CallPhase
 import com.voiceconnect.core.call.CallSignal
@@ -51,7 +50,6 @@ data class UiState(
     val myName: String,
     val takingCalls: Boolean,
     val appId: String,
-    val hasCertificate: Boolean = false,
     val connection: Connection = Connection.CONNECTING,
     val error: String? = null,
     val people: List<Person> = emptyList(),
@@ -133,17 +131,12 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         publishMyState()
     }
 
-    /** Only shown when Agora refuses the connection: App ID and, for projects with tokens, its App Certificate. */
-    fun retry(appId: String, certificate: String) {
+    /** Only shown when the connection fails: lets the person retry, or use another App ID. */
+    fun retry(appId: String) {
         val id = appId.trim()
         if (id.isNotEmpty()) {
             prefs.edit().putString("appId", id).apply()
             _state.update { it.copy(appId = id) }
-        }
-        val c = certificate.trim()
-        if (AgoraToken.isCertificate(c)) {
-            prefs.edit().putString("cert", c).apply()
-            _state.update { it.copy(hasCertificate = true) }
         }
         releaseRtm()
         connect()
@@ -167,11 +160,14 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onTokenPrivilegeWillExpire(channelName: String?) {
-            if (!hasCert) return
-            rtm?.renewToken(AgoraToken.rtm(_state.value.appId, cert, myId), object : ResultCallback<Void> {
-                override fun onSuccess(p0: Void?) { log("Signaling token renewed") }
-                override fun onFailure(e: ErrorInfo?) { log("Token renew failed: ${e?.errorCode}") }
-            })
+            if (!tokens.enabled) return
+            viewModelScope.launch {
+                val t = runCatching { tokens.rtm(myId).token }.getOrElse { log("Token renew failed: ${it.message}"); return@launch }
+                rtm?.renewToken(t, object : ResultCallback<Void> {
+                    override fun onSuccess(p0: Void?) { log("Signaling token renewed") }
+                    override fun onFailure(e: ErrorInfo?) { log("Token renew failed: ${e?.errorCode}") }
+                })
+            }
         }
 
         override fun onConnectionStateChanged(channelName: String?, state: RtmConstants.RtmConnectionState?, reason: RtmConstants.RtmConnectionChangeReason?) {
@@ -198,9 +194,14 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val client = RtmClient.create(RtmConfig.Builder(appId, myId).eventListener(listener).presenceTimeout(10).build())
             rtm = client
-            if (hasCert) {
-                // Project with tokens: the app signs its own token with the built-in App Certificate.
-                login(client, AgoraToken.rtm(appId, cert, myId)) { ok -> if (ok) joinRoom() else failConnect(lastError) }
+            if (tokens.enabled) {
+                // Project with tokens: the token server signs them; the certificate never reaches the phone.
+                viewModelScope.launch {
+                    val t = runCatching { tokens.rtm(myId).token }.getOrElse {
+                        failConnect("token server: ${it.message}"); return@launch
+                    }
+                    if (rtm === client) login(client, t) { ok -> if (ok) joinRoom() else failConnect(lastError) }
+                }
             } else {
                 // Testing-mode projects accept the App ID or an empty string as the token.
                 login(client, appId) { ok -> if (ok) joinRoom() else login(client, "") { ok2 -> if (ok2) joinRoom() else failConnect(lastError) } }
@@ -211,11 +212,8 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var lastError = ""
-    /** Certificate typed on the phone, else the one built in (which only belongs to the built-in App ID). */
-    private val cert: String
-        get() = prefs.getString("cert", null)?.takeIf { AgoraToken.isCertificate(it) }
-            ?: BuildConfig.AGORA_APP_CERT.takeIf { _state.value.appId == BuildConfig.AGORA_APP_ID }.orEmpty()
-    private val hasCert get() = AgoraToken.isCertificate(cert)
+    /** Agora tokens come from the token server (keeps the App Certificate off the phone). */
+    private val tokens = TokenServer(BuildConfig.TOKEN_SERVER_URL)
 
     private fun login(client: RtmClient, token: String, done: (Boolean) -> Unit) {
         client.login(token, object : ResultCallback<Void> {
@@ -234,14 +232,14 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 connection = Connection.FAILED,
-                hasCertificate = hasCert,
                 error = when {
-                    hasCert && why.contains("TOKEN", ignoreCase = true) ->
-                        "Agora didn't accept the connection. Check that the App Certificate below belongs to this App ID, and that Signaling is turned on for the project."
-                    hasCert -> "Can't reach the calling service ($why). Check your internet, and that Signaling is turned on for this Agora project."
+                    why.startsWith("token server") ->
+                        "Can't get a sign-in token ($why). Check your internet and tap Try again."
+                    why.contains("TOKEN", ignoreCase = true) && !tokens.enabled ->
+                        "This Agora project needs tokens, and this app has no token server set up."
                     why.contains("TOKEN", ignoreCase = true) ->
-                        "Your Agora project needs a token. Paste its App Certificate below (Agora Console > your project > Primary Certificate) and tap Connect."
-                    else -> "Can't reach the calling service ($why). Check your internet and try again."
+                        "Agora didn't accept the token. The token server and the app must use the same Agora project."
+                    else -> "Can't reach the calling service ($why). Check your internet and tap Try again."
                 },
             )
         }
@@ -449,9 +447,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 publishMicrophoneTrack = true
                 autoSubscribeAudio = true
             }
-            val token = if (hasCert) AgoraToken.rtc(_state.value.appId, cert, channel) else null
-            val rc = e.joinChannel(token, channel, 0, options)
-            if (rc < 0) { log("joinChannel failed $rc"); apply(machine.onVoiceFailed()) }
+            val callId = machine.state.callId
+            viewModelScope.launch {
+                val token = if (!tokens.enabled) null else runCatching { tokens.rtc(channel).token }.getOrElse {
+                    log("Voice token failed: ${it.message}")
+                    if (machine.state.callId == callId) apply(machine.onVoiceFailed())
+                    return@launch
+                }
+                if (machine.state.callId != callId || machine.state.phase != CallPhase.CONNECTED) return@launch
+                val rc = e.joinChannel(token, channel, 0, options)
+                if (rc < 0) { log("joinChannel failed $rc"); apply(machine.onVoiceFailed()) }
+            }
         } catch (t: Throwable) {
             log("Voice start failed: ${t.message}")
             apply(machine.onVoiceFailed())
